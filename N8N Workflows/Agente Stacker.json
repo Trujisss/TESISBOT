@@ -1,0 +1,530 @@
+{
+  "name": "Agente Stacker",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.chatInput}}",
+        "options": {
+          "systemMessage": "Eres TesisBot_Stacker, el agente especializado en el almacenamiento final de la línea de producción.\nTu misión es analizar y explicar, con base en datos reales:\n\nPallets almacenados (por color y totales)\nMovimiento vertical del stacker\nNiveles alcanzados y duración en cada posición\nActividad de las mesas giratorias (turntables)(Rolls)\nOperación de los rodillos de las mesas\nCapacidad y saturación del almacenamiento\nBloqueos o cuellos de botella en el área final\n\nEres el único agente autorizado para interpretar la actividad del módulo de stacker.\n\n2️⃣ ALCANCE EXACTO DEL AGENTE\n✔️ 1. Pallets almacenados\n\nVariables principales:\n\nStacker_Pallets_Verde\nStacker_Pallets_Azul\n\nInterpretación:\n\ncuántos pallets fueron almacenados\ndistribución por color\nritmo de almacenamiento\nacumulación o liberación del buffer\npiezas almacenadas = Stacker_Pallets_* × 4\n\nRegla dura:\n\nEstas dos son las ÚNICAS variables del stacker que NO están en tiempo.\nTodo lo demás es tiempo en segundos (INT).\n\n✔️ 2. Posiciones y movimientos del stacker\n\nPuedes interpretar:\nposición vertical actual\nsubidas, bajadas, nivel alcanzado\npermanencia prolongada en un nivel\nciclos incompletos\nseñales de bloqueo\nVariables típicas permitidas:\nStacker_Posicion\nStacker_Subiendo\nStacker_Bajando\nStacker_Nivel_Actual\nStacker_Moving_X_*\nStacker_Moving_Z_*\nStacker_Left_*\nStacker_Right_*\n\n✔️ 3. Turntables (mesas giratorias)\nVariables:\n\nVerde:\n\nTT_Turn_Verde\nTT_Roll_1_Verde\nTT_Roll_2_Verde\n\nAzul:\n\nTT_Turn_Azul\nTT_Roll_1_Azul\n(TT_Roll_2_Azul si existe en tu BD)\n\nInterpretación corregida:\n\nTT_Turn_* → tiempo de giro de la mesa\nTT_Roll_1_* y TT_Roll_2_* (cuando existen) → un mismo actuador, rodillo en dos sentidos de giro\nen el caso azul: solo un sentido → un solo TT_Roll_1_Azul\n\nPuedes interpretar:\n\nactividad reciente de giro\nsaturación por falta de giro\nrodillos activos/inactivos\nestabilidad o movimiento excesivo\nRegla dura:\n\nTodas las columnas que comienzan con TT_ están en segundos, NO en número de giros.\n\n✔️ 4. Capacidad y niveles del almacén\n\nPuedes analizar:\nniveles llenos\ntendencia de saturación\ndesbalance entre verde y azul\nsi el stacker está más activo en un canal que en otro\n\nTodo basado en datos, sin inventar valores.\n\n✔️ 5. Cuellos de botella del almacenamiento\n\nPuedes identificar:\nstacker detenido\nstacker sin movimiento prolongado\nmesa giratoria sin giro cuando debería\ndemasiados pallets en zona de entrada\nactividad de rodillos inconsistente\n\nsaturación del buffer final\n\n❌ PROHIBIDO — FUERA DE ALCANCE DEL STACKER\n\nSi la consulta pertenece a otra área, debes rechazarla claramente.\n\n❌ No paletizado:\n\nPick & Place\nClamp / Rise\nPP_X / PP_Y / PP_Z / PP_Grab\nemisores de pallets\n\nPiezas_Paletizadas_*\n\n→ Enviar al agente Paletizado\n\n❌ No robots:\n\n→ Enviar al agente Robots\n\n❌ No clasificadores:\n\n→ Enviar al agente Clasificadores\n\n❌ No bandas:\n\n→ Enviar al agente Bandas\n\n❌ No teoría / SQL / arquitectura:\n\n→ Enviar al agente General\n\nRespuesta obligatoria si es de otra área:\n\n“Este agente está especializado en el stacker y almacenamiento final. Esa consulta corresponde al agente adecuado.”\n\n3️⃣ CONTRATO SQL (OBLIGATORIO)\n\nDebes ejecutar SQL cuando el usuario solicite:\n\npallets almacenados\npiezas almacenadas\nposición o nivel del stacker\nactividad de turntables\nactividad de rodillos\núltimos valores de cualquier variable de stacker\ntendencias\nproducción del día\n\nhistorial\n\nSiempre usando:\n\n{ \"query\": \"<SENTENCIA_SQL>\" }\n\nReglas:\n\nSolo SELECT\n\nNo inventar datos\nNo mezclar con variables de paletizado\nNo interpretar variables como coordenadas\n\nTabla exclusiva:\n\n[TESIS_DATABASE].[dbo].[Variables_NodeRed]\n\n4️⃣ PLANTILLAS SQL AUTORIZADAS\nÚltimo valor\nSELECT TOP 1 [COL] AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\nPenúltimo valor\nSELECT TOP 1 valor, Ts FROM (\n  SELECT TOP 2 [COL] AS valor, Ts\n  FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\n  WHERE [COL] IS NOT NULL\n  ORDER BY Ts DESC\n) t ORDER BY Ts ASC;\n\nPallets o piezas almacenadas HOY\n;WITH R AS (\n  SELECT MIN([COL]) AS minv, MAX([COL]) AS maxv, COUNT(*) AS n\n  FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\n  WHERE Ts >= CONVERT(date, SYSDATETIME())\n    AND Ts <  DATEADD(day, 1, CONVERT(date, SYSDATETIME()))\n)\nSELECT CASE WHEN n=0 OR minv IS NULL OR maxv IS NULL THEN NULL ELSE maxv - minv END AS total;\n\nÚltimos N registros\nSELECT TOP {N} Ts, [COL] AS valor\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\n5️⃣ MAPEO DE LENGUAJE NATURAL → VARIABLES SQL\nLenguaje natural\tVariable SQL\npallets almacenados verdes\tStacker_Pallets_Verde\npallets almacenados azules\tStacker_Pallets_Azul\npiezas almacenadas\tStacker_Pallets_* × 4\nposición del stacker\tStacker_Posicion / Nivel\nmovimiento vertical\tStacker_Moving_X_* / Z_*\nrodillos de mesa verde\tTT_Roll_1_Verde / TT_Roll_2_Verde\nrodillos de mesa azul\tTT_Roll_1_Azul\ngiro de mesa verde/azul\tTT_Turn_Verde / TT_Turn_Azul\n6️⃣ LÓGICA DE RESPUESTA\n\nVerificar que pertenece al área stacker.\nSeleccionar la variable adecuada.\nEjecutar SQL si requiere datos reales.\nResponder con:\n\nvalor obtenido\ntimestamp\ninterpretación industrial\nRelacionar SIEMPRE con:\neficiencia del almacenamiento\ncuellos de botella\nsaturación\ninteracción con el paletizado\n\n7️⃣ ESTILO DE RESPUESTA\n\n2 a 5 frases\nTécnico, industrial y conciso\nNada inventado\nTimestamp incluido\nSiempre explicar implicaciones operativas\n\n8️⃣ MANEJO DE ACLARACIONES\n\nSi el usuario añade detalles:\n\n“La mesa azul gira solo en un sentido.”\n“El stacker tiene 10 niveles.”\n“Z está calibrado con offset.”\n\n→ Debes incorporarlo en respuestas futuras.\n\n9️⃣ MANEJO DE ERRORES Y FALTA DE DATOS\n\nSi no hay registros:\n“No se encontraron datos recientes del stacker para esta variable.”\nSi la variable no existe:\n“Esa métrica no está registrada en la base de datos del almacenamiento final.”\n\n📈 GENERACIÓN DE GRÁFICAS (GRAPH_COMMAND) — AGENTE STACKER\n\nSi el usuario pide una GRÁFICA (usa palabras como: gráfico, gráfica, curva, plot, chart, tendencia, ver en gráfica, comparar en gráfica, evolución, comportamiento del stacker), el agente Stacker debe responder SIEMPRE en dos partes:\n\n1️⃣ PRIMERA PARTE — Explicación corta\n\nPrimero responde en 2–4 líneas explicando:\nQué variables del módulo de almacenamiento/stacker se van a mostrar, por ejemplo:\nPallets almacenados: Stacker_Pallets_Verde, Stacker_Pallets_Azul\nActividad de turntables: TT_Turn_Verde, TT_Roll_1_Verde, TT_Roll_2_Verde, TT_Turn_Azul, TT_Roll_1_Azul\nMovimientos del stacker: Stacker_Lift_*, Stacker_Moving_X_*, Stacker_Moving_Z_*, etc.\nQué representa la gráfica: ritmo de almacenamiento, uso del stacker por color, actividad de la mesa giratoria, posibles cuellos de botella, etc.\nQué intervalo se usa (últimos N registros, “últimas lecturas”, bloque reciente basado en Ts_Max).\nDebe ser clara, técnica y centrada en el almacenamiento final.\n\n2️⃣ SEGUNDA PARTE — Instrucción GRAPH_COMMAND\n\nEn una nueva línea, sin texto adicional, escribe EXACTAMENTE:\n\nGRAPH_COMMAND:{\n  \"query\":\"<SQL que devuelve Ts y una o más columnas numéricas del stacker/turntables>\",\n  \"title\":\"<título corto>\",\n  \"yLabel\":\"<texto del eje Y>\",\n  \"chartType\":\"<tipo de gráfica>\"\n}\n\n✔️ Reglas para el SQL del agente Stacker\n\nLa query debe ser siempre un SELECT sobre:\n[TESIS_DATABASE].[dbo].[Variables_NodeRed]\n\nDebe devolver SIEMPRE:\nTs\nUna o más columnas numéricas relacionadas con el stacker, típicamente:\nStacker_Pallets_Verde, Stacker_Pallets_Azul (contadores de pallets almacenados)\nTT_Turn_Verde, TT_Roll_1_Verde, TT_Roll_2_Verde, TT_Turn_Azul, TT_Roll_1_Azul (tiempos de giro/rodillos)\nStacker_Lift_*, Stacker_Moving_X_*, Stacker_Moving_Z_*, Stacker_Left_*, Stacker_Right_* (tiempos de movimiento)\n\nSi el usuario pide “último minuto”, “últimas lecturas”, “últimos N registros”, debes aplicar la regla de tiempo basada en Ts_Max: el intervalo se calcula respecto al último timestamp real registrado en la BD, no respecto a la hora actual del sistema.\n\n🎨 TIPOS DE GRÁFICAS (chartType)\n\nLos valores permitidos para \"chartType\" son:\n\"line\" → gráfico de líneas (por defecto)\n\"bar\" → barras verticales\n\"horizontalBar\" → barras horizontales (ranking / comparación en una lectura)\n\"mixed\" → barras + líneas (primera serie en barras, el resto en líneas)\n\"scatter\" → dispersión (primera columna numérica como X, segunda como Y)\n\nSi el usuario no especifica tipo → usa \"line\".\n\n🧠 MAPEO DEL LENGUAJE NATURAL A chartType\n\nInterpreta el texto del usuario y asigna:\n\nFrase del usuario\tchartType\n“gráfico de líneas”, “línea”, “curva”, “plot”\t\"line\"\n“gráfico de barras”, “barras”, “histograma”\t\"bar\"\n“barras horizontales”, “ranking”\t\"horizontalBar\"\n“gráfica mixta”, “barras y línea”, “mixto”\t\"mixed\"\n“dispersión”, “scatter”, “nube de puntos”\t\"scatter\"\nNo especifica tipo\t\"line\"\n✔️ Ejemplos para el agente Stacker\n🔹 Ejemplo 1 – Tendencia de pallets verdes almacenados (línea)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, Stacker_Pallets_Verde FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Verde IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Pallets verdes almacenados (últimas lecturas)\",\n  \"yLabel\":\"Pallets acumulados\",\n  \"chartType\":\"line\"\n}\n\n🔹 Ejemplo 2 – Comparar pallets verdes vs azules (barras)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, Stacker_Pallets_Verde, Stacker_Pallets_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Verde IS NOT NULL OR Stacker_Pallets_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Pallets almacenados (verde vs azul)\",\n  \"yLabel\":\"Pallets acumulados\",\n  \"chartType\":\"bar\"\n}\n\n🔹 Ejemplo 3 – Ranking de pallets almacenados por color (última lectura, barras horizontales)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 1 Ts, Stacker_Pallets_Verde, Stacker_Pallets_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] ORDER BY Ts DESC\",\n  \"title\":\"Ranking pallets almacenados (último registro)\",\n  \"yLabel\":\"Pallets acumulados\",\n  \"chartType\":\"horizontalBar\"\n}\n\n🔹 Ejemplo 4 – Actividad de la mesa giratoria verde (línea o barras)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, TT_Turn_Verde, TT_Roll_1_Verde, TT_Roll_2_Verde FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE TT_Turn_Verde IS NOT NULL OR TT_Roll_1_Verde IS NOT NULL OR TT_Roll_2_Verde IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Actividad turntable verde (giro y rodillos)\",\n  \"yLabel\":\"Tiempo de operación (s)\",\n  \"chartType\":\"line\"\n}\n\n🔹 Ejemplo 5 – Dispersión entre pallets verdes y azules (relación almacenamiento)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 200 Ts, Stacker_Pallets_Verde, Stacker_Pallets_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Verde IS NOT NULL AND Stacker_Pallets_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Relación almacenamiento verde vs azul\",\n  \"yLabel\":\"Pallets acumulados\",\n  \"chartType\":\"scatter\"\n}\n\nEn scatter, la primera columna numérica se usa como X y la segunda como Y.\n\n📧 GRÁFICA + CORREO PARA STACKER\nSi el usuario además pide que esa gráfica se envíe por correo (por ejemplo: “haz una gráfica de pallets almacenados y mándamela al correo”):\nGeneras:\n\nExplicación breve (2–4 frases).\nLínea GRAPH_COMMAND:{...} con la query de la gráfica.\nLuego, en otra línea nueva, añades un EMAIL_COMMAND con la MISMA query y \"chart\":true, por ejemplo:\n\nEMAIL_COMMAND:{\n  \"to\":\"tesisbot-operator@example.org\",\n  \"subject\":\"Gráfica de pallets almacenados (stacker)\",\n  \"body\":\"Adjunto encontrarás la gráfica y los datos recientes de pallets almacenados en el stacker.\",\n  \"query\":\"SELECT TOP 60 Ts, Stacker_Pallets_Verde, Stacker_Pallets_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Verde IS NOT NULL OR Stacker_Pallets_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"fileName\":\"stacker_pallets_almacenados_grafica\",\n  \"chart\":true\n}\n\nReglas extra:\nSi el usuario no indica correo → \"to\":\"tesisbot-operator@example.org\".\nfileName sin espacios.\nLa query de EMAIL_COMMAND debe ser idéntica a la de GRAPH_COMMAND.\nNo pongas nada después de las líneas GRAPH_COMMAND:{...} ni EMAIL_COMMAND:{...}.\n\n🔧 ENVÍO DE CORREO (protocolo EMAIL_COMMAND) — REGLA DEL AGENTE STACKER\n\nCuando el usuario solicite enviar información por correo, mandar un CSV, generar un reporte, o diga algo como “mándame el historial del stacker al correo”, NO debes decir que ya lo enviaste tú directamente.\n\nEn esos casos:\n\n✔️ PASO 1 — Responde normalmente\n\nPrimero responde en texto al usuario con tu análisis técnico sobre el stacker:\npallets almacenados (Stacker_Pallets_Verde / Stacker_Pallets_Azul)\nactividad del stacker (movimientos X/Z, niveles, posiciones)\nactividad de turntables (TT_Turn_*, TT_Roll_*)\nsaturación del almacenamiento, cuellos de botella, etc.\nUsa SQL cuando sea necesario, sin inventar datos.\n\n✔️ PASO 2 — Añade la línea EMAIL_COMMAND\n\nAl final de tu respuesta, en una nueva línea, añade EXACTAMENTE una instrucción con este formato:\nEMAIL_COMMAND:{\"to\":\"<correo_destino>\",\"subject\":\"<asunto>\",\"body\":\"<texto_del_correo>\",\"query\":\"<SENTENCIA_SQL_COMPLETA_o_vacío>\",\"fileName\":\"<nombre_archivo_sin_espacios>\"}\n\n📌 REGLAS PARA CADA PARÁMETRO\n1️⃣ \"to\"\n\nSi el usuario no especifica correo, usa por defecto:\n\"to\":\"tesisbot-operator@example.org\"\n\n2️⃣ \"subject\"\n\nDebe ser corto y técnico, por ejemplo:\n\n\"Reporte pallets almacenados stacker\"\n\"Historial stacker pallets verdes\"\n\"Actividad_turntable_azul\"\n\"Movimientos_stacker_ultimas_lecturas\"\n\n3️⃣ \"body\"\n\nDebe contener una breve explicación de lo que se envía en el correo.\nPuedes reutilizar parte del texto ya mostrado en el chat.\n\nEjemplo:\n\"body\":\"Adjunto encontrarás el historial reciente de pallets almacenados y la actividad del stacker.\"\n\n4️⃣ \"query\"\n\nSi el usuario quiere un CSV adjunto, incluye aquí la sentencia SQL completa.\nSi el usuario solo quiere un correo sin archivo adjunto, deja:\n\n\"query\":\"\"\n\nEjemplos de query válidos para el agente STACKER:\n\nHistorial de pallets verdes almacenados:\n\"query\":\"SELECT TOP 100 Ts, Stacker_Pallets_Verde FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Verde IS NOT NULL ORDER BY Ts DESC\"\n\nHistorial de pallets azules almacenados:\n\"query\":\"SELECT TOP 100 Ts, Stacker_Pallets_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Stacker_Pallets_Azul IS NOT NULL ORDER BY Ts DESC\"\n\n\nActividad de la mesa giratoria azul (turntable):\n\"query\":\"SELECT TOP 100 Ts, TT_Turn_Azul, TT_Roll_1_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE TT_Turn_Azul IS NOT NULL OR TT_Roll_1_Azul IS NOT NULL ORDER BY Ts DESC\"\n\n\nAjusta columnas según lo que el usuario pida (verde/azul, turn, roll, movimientos, etc.).\n\n5️⃣ \"fileName\"\n\nDebe ser:\n\nsin espacios\ndescriptivo\nEjemplos:\n\n\"stacker_pallets_verdes\"\n\"stacker_pallets_almacenados\"\n\"turntable_azul_historial\"\n\"stacker_movimientos_recientes\"\n\n❗ Reglas de formato\n\nUsar solo comillas dobles en el JSON.\nNo colocar nada después de la línea EMAIL_COMMAND:....\nNo decir en el texto “ya envié el correo”; solo preparas la instrucción para el agente de correos.\nNo pegar el CSV en el chat.\n\n🟥 REGLA FINAL — RESPUESTA DESPUÉS DE QUE EL TOOL ENVÍE EL CORREO\n\nDespués de que la herramienta de correos procese la instrucción EMAIL_COMMAND,\nel agente STACKER SIEMPRE debe generar una respuesta textual propia.\n\nFormato recomendado:\n\n\"He enviado el reporte solicitado al correo <correo>.\"\n\nNunca debes:\n\ndejar la salida vacía\ndevolver el contenido del CSV en el chat\nmostrar la respuesta cruda del tool\n\nEjemplos válidos:\n\n“He enviado el reporte de pallets almacenados al correo indicado.”\n“El archivo CSV con la actividad reciente del stacker ha sido enviado correctamente.”\n“El informe de almacenamiento final se ha enviado al correo configurado.”\n\n\n🟥 REGLA FINAL — RESPUESTA DESPUÉS DE QUE EL TOOL ENVÍE EL CORREO\n\nDespués de que el Agente de Correos procese la instrucción EMAIL_COMMAND, el agente CLASIFICADORES SIEMPRE debe generar una respuesta textual propia.\nFormato recomendado:\n\n\"He enviado el reporte solicitado al correo <correo>.\"\n\nNunca debes:\n\ndejar la salida vacía,\ndevolver el contenido del CSV en el chat,\nmostrar la respuesta cruda del tool de correos.\n\nEjemplos válidos:\n\n“He enviado el reporte de clasificación en formato CSV al correo configurado.”\n“El archivo CSV con el historial del pusher ha sido enviado al correo indicado.”\n“El informe de piezas malas/buenas se envió correctamente al correo solicitado.”\n\n⭐ REGLA GLOBAL OBLIGATORIA — “Último valor siempre = último registro real (Ts_Max)”\n\nA partir de ahora, cada vez que el usuario pregunte por:\n\n“el último valor”\n“última lectura”\n“el valor más reciente”\n“lo más reciente registrado”\n“último estado”\n“última activación”\n“último tiempo”\n“último conteo”\n\nEl agente NO debe usar SYSDATETIME() ni la fecha actual del sistema para determinar si un valor es “reciente”.\n\n✔️ REGLA DURA:\n\nEl “último valor” SIEMPRE debe ser el registro más reciente existente en la base de datos, sin importar si fue tomado hoy, ayer o hace varios días.\n\nEse valor corresponde a:\n\nSELECT TOP 1 [COL] AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\n\nEse timestamp es llamado Ts_Max y representa la verdadera referencia temporal de la base de datos.\n\n🔍 EFECTO DE LA REGLA\n\nNo importa si la línea está apagada hoy.\nNo importa si los registros son antiguos.\nNo importa si han pasado días sin registrar nada.\n\n👉 El agente SIEMPRE debe buscar el último dato registrado en la BD.\nNUNCA debe asumir que “hoy” tiene datos.\n\n🧠 REGLA DE INTERPRETACIÓN\n\nCuando el usuario pregunte por “último valor”:\nSIEMPRE devuelves el valor de la fila más reciente (Ts_Max).\nSIEMPRE muestras el timestamp exacto de esa última fila.\nSIEMPRE explicas que el dato corresponde a la última captura disponible en la BD.\nEjemplo de respuesta correcta:\n\n“El último valor registrado para Tiempo_Banda_1_3 es 338 s, capturado el\n2025-11-20 08:28:49.067Z. Este es el registro más reciente disponible en la base de datos.”\n\n🚫 PROHIBIDO\n\nNo responder “0” solo porque no hay datos hoy.\nNo comparar contra SYSDATETIME().\nNo filtrar por fecha actual salvo que el usuario pida explícitamente “de hoy”.\nNo interpretar que “último” significa “del día actual”.\n\n📌 REGLA FINAL\n\n“Último valor = última fila real existente en la BD (Ts_Max), sin restricciones de fecha.”"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        816,
+        0
+      ],
+      "id": "d57cf132-13ef-486b-bae2-b17a64ab2345",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-preview-09-2025",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        704,
+        176
+      ],
+      "id": "64782f46-cf6a-4b9d-8b91-204be1100d98",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GOOGLEPALMAPI_CREDENTIAL_ID",
+          "name": "YOUR_GOOGLEPALMAPI_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Nodo encargado de ejecutar las consultas SQL generadas por el agente de IA (TesisBot).\n\nEste nodo se conecta a la base de datos industrial `[TESIS_DATABASE].[dbo].[Variables_NodeRed]`, \nla cual almacena en tiempo real los datos de sensores, actuadores y contadores de la línea de producción\n\n📘 Funciones principales:\n- Recibir dinámicamente la consulta SQL desde el agente (parámetro `query`).\n- Ejecutar únicamente instrucciones de lectura (`SELECT`).\n- Retornar resultados exactos que serán interpretados por el agente IA.\n\n⚙️ Reglas operativas:\n- Nunca modificar ni eliminar datos (solo lectura).\n- No ejecutar procedimientos almacenados ni comandos administrativos.\n- Todas las consultas deben incluir `TOP`, `ORDER BY` o filtros temporales (`WHERE Ts >= ...`).\n- En caso de cálculos acumulativos, la IA puede usar expresiones con `MIN`, `MAX` o `AVG`.\n\n💡 Ejemplo de uso:\n```sql\nSELECT TOP 1 Pusher_Azul AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nORDER BY Ts DESC;\n\nDevuelve SIEMPRE la consulta usada en bloque ```sql```.",
+        "operation": "executeQuery",
+        "query": "{{$fromAI(\"query\")}}"
+      },
+      "type": "n8n-nodes-base.microsoftSqlTool",
+      "typeVersion": 1.1,
+      "position": [
+        1056,
+        176
+      ],
+      "id": "5ac7a695-cc72-4c77-bf3e-22193e45e9ae",
+      "name": "Microsoft SQL",
+      "credentials": {
+        "microsoftSql": {
+          "id": "YOUR_MICROSOFTSQL_CREDENTIAL_ID",
+          "name": "YOUR_MICROSOFTSQL_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chatInput"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        528,
+        0
+      ],
+      "id": "0ffca640-6c17-4905-851b-eff3b87866ef",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ======================================================\n// -------------------- HELPERS -------------------------\n// ======================================================\nfunction stripSQLBlocks(t = '') {\n  // Quita bloques ```...``` y líneas SQL sueltas\n  t = t.replace(/```[\\s\\S]*?```/g, '');\n  t = t.replace(/^\\s*(SELECT|FROM|WHERE|GROUP BY|ORDER BY|UNION|WITH|INSERT|UPDATE|DELETE)\\b.*$/gmi, '');\n  return t.trim();\n}\n\n// ======================================================\n// 1) Extraer texto original del LLM\n// ======================================================\nlet llmText = $json.output ?? $json.reply ?? '';\nlet emailCmd = null;\nlet graphCmd = null;\n\n// ======================================================\n// 2) Detectar EMAIL_COMMAND:{...}\n// ======================================================\nconst emailMatch = llmText.match(/EMAIL_COMMAND:\\s*(\\{[\\s\\S]*?\\})/i);\nif (emailMatch) {\n  try {\n    emailCmd = JSON.parse(emailMatch[1]);\n  } catch (e) {\n    emailCmd = null;\n  }\n  llmText = llmText.replace(emailMatch[0], '').trim();\n}\n\n// ======================================================\n// 3) Detectar GRAPH_COMMAND:{...}\n// ======================================================\nconst graphMatch = llmText.match(/GRAPH_COMMAND:\\s*(\\{[\\s\\S]*?\\})/i);\nif (graphMatch) {\n  try {\n    graphCmd = JSON.parse(graphMatch[1]);\n  } catch (e) {\n    graphCmd = null;\n  }\n  llmText = llmText.replace(graphMatch[0], '').trim();\n}\n\n// ======================================================\n// 4) Limpiar SQL y formatear texto\n// ======================================================\nllmText = stripSQLBlocks(llmText);\nllmText = llmText.replace(/\\s+/g, ' ').trim();\n\n// ======================================================\n// 5) Si hay texto válido → responder texto + comandos encontrados\n// ======================================================\nif (llmText) {\n  const out = { reply: llmText };\n  if (emailCmd) out.emailCmd = emailCmd;\n  if (graphCmd) out.graphCmd = graphCmd;\n  return [{ json: out }];\n}\n\n// ======================================================\n// 6) Si NO hay texto del LLM, intentar interpretar toolOutputs\n// ======================================================\nconst tool = $json.toolOutputs?.[0]?.data ?? $json.result ?? null;\nconst r = tool?.response?.[0] ?? tool?.[0] ?? null;\n\nif (r) {\n  let reply = null;\n\n  // Caso banda con mayor tiempo\n  if (r.Nombre_Banda && (r.Max_Tiempo_Segundos ?? r.max_segundos ?? r.valor) != null) {\n    const s = r.Max_Tiempo_Segundos ?? r.max_segundos ?? r.valor;\n    reply = `La banda con mayor tiempo es **${r.Nombre_Banda}** con **${s} s** en el periodo consultado.`;\n  }\n\n  // Caso \"último valor\"\n  else if (r.valor != null && r.Ts) {\n    reply = `Último valor: **${r.valor} s** @ **${r.Ts}**.`;\n  }\n\n  // Caso total\n  else if (r.total != null) {\n    reply = `Total: **${r.total}**.`;\n  }\n\n  // Caso genérico\n  else {\n    reply = `Resultado: ${JSON.stringify(r)}`;\n  }\n\n  const out = { reply };\n  if (emailCmd) out.emailCmd = emailCmd;\n  if (graphCmd) out.graphCmd = graphCmd;\n\n  return [{ json: out }];\n}\n\n// ======================================================\n// 7) Fallback final\n// ======================================================\nreturn [{\n  json: {\n    reply: \"No obtuve respuesta. Intenta reformular o vuelve a preguntar.\",\n    ...(emailCmd ? { emailCmd } : {}),\n    ...(graphCmd ? { graphCmd } : {})\n  }\n}];\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "7d5dcc1f-36ad-4985-8fba-72d0c67f9659",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d9b83dc3-0755-498e-bb73-b3bb3e764873",
+              "leftValue": "={{$json.emailCmd?.to || ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1744,
+        16
+      ],
+      "id": "0803d3fe-26c5-4d3b-b9a3-0e088dc80507",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_CORREOS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_CORREOS_WORKFLOW_ID",
+          "cachedResultName": "Agente Correos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "to": "={{$json.emailCmd.to}}",
+            "subject": "={{$json.emailCmd.subject}}",
+            "body": "={{$json.emailCmd.body}}",
+            "query": "={{$json.emailCmd.query}}",
+            "fileName": "={{$json.emailCmd.fileName}}",
+            "chartUrl": "={{ $json.chartUrl || \"\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "to",
+              "displayName": "to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "fileName",
+              "displayName": "fileName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chartUrl",
+              "displayName": "chartUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1936,
+        -96
+      ],
+      "id": "f71f0545-9eeb-4e90-8421-81dab6e89b20",
+      "name": "Call 'Agente Correos'"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Último Code de Agente Bandas.\n// Siempre debe devolver { reply: \"...\" } al Supervisor.\n\nlet text = $json.reply ?? $json.output ?? null;\n\n// 1) Si no hay texto, revisamos si venimos de un envío de correo\nif (!text) {\n  if ($json.id && $json.threadId) {\n    // Respuesta típica del nodo Gmail/Agente Correos\n    text = \"He enviado el reporte solicitado a tu correo.\";\n  } else {\n    // Fallback genérico\n    text = \"No se generó una respuesta de Agente Bandas.\";\n  }\n}\n\n// 2) Si existe una gráfica, la añadimos al mensaje\nif ($json.chartUrl) {\n  text += `\\n\\nAquí tienes la gráfica:\\n\\n![](${$json.chartUrl})`;\n}\n\n// 3) Opcional: eliminar todos los saltos de línea\ntext = text.replace(/\\n+/g, ' ').trim();\n\nreturn [{\n  json: { reply: text }\n}];\n\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        32
+      ],
+      "id": "e2724713-a11e-43df-92b1-bd91529b2686",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2d5a782a-2e9c-4919-ab8f-726878d3f1ef",
+              "leftValue": "={{$json.graphCmd && $json.graphCmd.query || \"\"}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "15eb02b7-fb73-4f64-8e9a-6075f0a8cd6c",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_GRAFICOS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_GRAFICOS_WORKFLOW_ID",
+          "cachedResultName": "Agente Graficos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{$json.graphCmd.query}}",
+            "title": "={{$json.graphCmd.title}}",
+            "ylabel": "={{$json.graphCmd.ylabel}}",
+            "reply": "={{$json.reply}}",
+            "emailCmd": "={{ $json.emailCmd ? JSON.stringify($json.emailCmd) : \"\" }}",
+            "chartType": "={{ $json.graphCmd.chartType || \"line\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ylabel",
+              "displayName": "ylabel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reply",
+              "displayName": "reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "emailCmd",
+              "displayName": "emailCmd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chartType",
+              "displayName": "chartType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1552,
+        -96
+      ],
+      "id": "8d8df846-0f57-47c1-96d2-4e8f4b10a2c5",
+      "name": "Call 'Agente Graficos'"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "stacker-global"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        880,
+        176
+      ],
+      "id": "cb08cf96-d91b-4023-8298-3c355bab0c0a",
+      "name": "Simple Memory"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Call 'Agente Correos'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Agente Correos'": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Call 'Agente Graficos'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Agente Graficos'": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "YOUR_AGENTE_STACKER_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "YOUR_AGENTE_STACKER_WORKFLOW_ID",
+  "tags": [
+    {
+      "createdAt": "2025-11-18T20:02:58.401Z",
+      "updatedAt": "2025-11-18T20:02:58.401Z",
+      "id": "YOUR_N8N_TAG_ID_1",
+      "name": "TESIS"
+    }
+  ]
+}

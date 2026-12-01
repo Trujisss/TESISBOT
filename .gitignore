@@ -1,0 +1,36 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+flows_cred.json
+.n8n/
+.node-red/
+
+# Dependency and tool caches
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+
+# IDE and operating-system files
+.idea/
+.vscode/
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary and lock files
+*.tmp
+*.temp
+*.log
+*.swp
+*~
+~$*.xlsx

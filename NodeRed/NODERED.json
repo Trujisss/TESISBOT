@@ -1,0 +1,141 @@
+[
+    {
+        "id": "8437218b70bffca1",
+        "type": "tab",
+        "label": "Tesis N8N",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "8174ac0f5ee86a2e",
+        "type": "s7 in",
+        "z": "8437218b70bffca1",
+        "endpoint": "702285e9e4f19080",
+        "mode": "single",
+        "variable": "DB VARIABLES NODERED",
+        "diff": true,
+        "name": "",
+        "x": 240,
+        "y": 240,
+        "wires": [
+            [
+                "c715229343b132fa"
+            ]
+        ]
+    },
+    {
+        "id": "87ca9d9f5a65aa40",
+        "type": "MSSQL",
+        "z": "8437218b70bffca1",
+        "mssqlCN": "ab9dfe045a4e608f",
+        "name": "SQL TESIS",
+        "query": "{{{topic}}}",
+        "outField": "payload",
+        "x": 870,
+        "y": 240,
+        "wires": [
+            [
+                "dbe9d8c31930f910"
+            ]
+        ]
+    },
+    {
+        "id": "c715229343b132fa",
+        "type": "function",
+        "z": "8437218b70bffca1",
+        "name": "Mapeo de Variables",
+        "func": "// msg.payload = array[57] (INT) desde el S7\nconst a = msg.payload;\n\n// Nombres en el mismo orden que el DB:\n// offsets 0, 2, 4, ..., 112\nconst names = [\n  \"Tiempo_Banda_Entrada_Azul\",\n  \"Tiempo_Banda_Entrada_Verde\",\n  \"Piezas_mecanizadas_Verde\",\n  \"Piezas_mecanizadas_Azul\",\n  \"Tiempo_Banda_Salida_Azul\",\n  \"Tiempo_Banda_Salida_Verde\",\n  \"Tiempo_Banda_1_1\",\n  \"Tiempo_Banda_1_2\",\n  \"Pusher_Azul\",\n  \"Pusher_Malas\",\n  \"Tiempo_Banda_1_3\",\n  \"Tiempo_Banda_1_5\",\n  \"Posicionador_Clamp_Verde\",\n  \"Posicionador_Clamp_Azul\",\n  \"Posicionador_Rise_Verde\",\n  \"Posicionador_Rise_Azul\",\n  \"PP_Box_Detected_Verde\",\n  \"PP_Box_Detected_Azul\",\n  \"Pallets_Verdes\",\n  \"Pallets_Azules\",\n  \"PP_Grab_Verde\",\n  \"PP_Grab_Azul\",\n  \"PP_Y_Verde\",\n  \"PP_X_Verde\",\n  \"PP_Z_Verde\",\n  \"PP_Y_Azul\",\n  \"PP_X_Azul\",\n  \"PP_Z_Azul\",\n  \"Tiempo_Banda_1_9\",\n  \"Tiempo_Banda_2_0\",\n  \"Tiempo_Banda_2_1\",\n  \"Tiempo_Banda_2_2\",\n  \"Tiempo_Banda_2_3\",\n  \"Tiempo_Banda_2_4\",\n  \"TT_Turn_Verde\",\n  \"TT_Turn_Azul\",\n  \"TT_Roll_1_Verde\",\n  \"TT_Roll_2_Verde\",\n  \"TT_Roll_1_Azul\",\n  \"Tiempo_Banda_1_4\",\n  \"Tiempo_Banda_1_6\",\n  \"Tiempo_Banda_1_7\",\n  \"Tiempo_Banda_1_8\",\n  \"Stacker_Pallets_Verde\",\n  \"Stacker_Pallets_Azul\",\n  \"Stacker_Lift_Verde\",\n  \"Stacker_Lift_Azul\",\n  \"Stacker_Right_Verde\",\n  \"Stacker_Right_Azul\",\n  \"Stacker_Moving_X_Verde\",\n  \"Stacker_Moving_X_Azul\",\n  \"Stacker_Moving_Z_Verde\",\n  \"Stacker_Moving_Z_Azul\",\n  \"Stacker_Left_Verde\",\n  \"Stacker_Left_Azul\",\n  \"Piezas_Paletizadas_Verde\",\n  \"Piezas_Paletizadas_Azul\"\n];\n\n// Validación para detectar lecturas incompletas\nif (!Array.isArray(a)) {\n  node.error(\"msg.payload no es un arreglo\", msg);\n  return null;\n}\n\nif (a.length < names.length) {\n  node.warn(\n    `Lectura S7 incompleta: se esperaban ${names.length} valores y llegaron ${a.length}`\n  );\n}\n\nconst row = {};\n\nfor (let i = 0; i < names.length; i++) {\n  const value = a[i];\n\n  row[names[i]] =\n    typeof value === \"number\" && Number.isFinite(value)\n      ? value\n      : null;\n}\n\nmsg.row = row;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 490,
+        "y": 240,
+        "wires": [
+            [
+                "054e87dbecb7e525"
+            ]
+        ]
+    },
+    {
+        "id": "054e87dbecb7e525",
+        "type": "function",
+        "z": "8437218b70bffca1",
+        "name": "Insert SQL",
+        "func": "// =========================================================\n// INSERT SQL dinámico para MSSQL (Variables_NodeRed)\n// =========================================================\n\nconst row = msg.row || {}; // asegúrate de que exista\nconst cols = Object.keys(row);\nconst vals = cols.map(c => row[c]);\n\nif (cols.length === 0) {\n    node.error(\"msg.row está vacío o no tiene columnas\", msg);\n    return null;\n}\n\n// Convierte valores a texto SQL válido\nconst valuesSql = vals\n    .map(v => (v === null || v === undefined ? 'NULL' : String(v)))\n    .join(',');\n\n// Construye la sentencia SQL completa\nmsg.topic = `INSERT INTO dbo.Variables_NodeRed (${cols.join(',')}) VALUES (${valuesSql})`;\n\n// Asegura que sea un string plano para el nodo MSSQL\nmsg.topic = String(msg.topic).trim();\n\n// Limpieza opcional\ndelete msg.params;   // evita conflictos si msg.params existía\nmsg.payload = null;  // evita sobreescribir con objetos grandes\n\n// Debug opcional: imprime en consola o en un nodo Debug\nnode.status({ fill: \"green\", shape: \"dot\", text: \"SQL generado\" });\n\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 240,
+        "wires": [
+            [
+                "87ca9d9f5a65aa40"
+            ]
+        ]
+    },
+    {
+        "id": "dbe9d8c31930f910",
+        "type": "debug",
+        "z": "8437218b70bffca1",
+        "name": "debug 26",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1040,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "702285e9e4f19080",
+        "type": "s7 endpoint",
+        "transport": "iso-on-tcp",
+        "address": "192.0.2.10",
+        "port": "102",
+        "rack": "0",
+        "slot": "1",
+        "localtsaphi": "01",
+        "localtsaplo": "00",
+        "remotetsaphi": "01",
+        "remotetsaplo": "00",
+        "connmode": "rack-slot",
+        "adapter": "",
+        "busaddr": 2,
+        "cycletime": 1000,
+        "timeout": 2000,
+        "name": "TESIS PLC",
+        "vartable": [
+            {
+                "addr": "DB29,INT0.57",
+                "name": "DB VARIABLES NODERED"
+            }
+        ]
+    },
+    {
+        "id": "ab9dfe045a4e608f",
+        "type": "MSSQL-CN",
+        "name": "SQL_TESIS",
+        "server": "YOUR_SQL_SERVER\\YOUR_INSTANCE",
+        "encyption": false,
+        "database": "TESIS_DATABASE"
+    },
+    {
+        "id": "f9a79a5da9a118a8",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-s7": "3.1.3",
+            "node-red-contrib-mssql": "0.0.7"
+        }
+    }
+]

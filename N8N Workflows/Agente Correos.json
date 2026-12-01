@@ -1,0 +1,256 @@
+{
+  "name": "Agente Correos",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "to"
+            },
+            {
+              "name": "subject"
+            },
+            {
+              "name": "body"
+            },
+            {
+              "name": "query"
+            },
+            {
+              "name": "fileName"
+            },
+            {
+              "name": "chartUrl"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        528,
+        -80
+      ],
+      "id": "8d88bf19-12d3-4fdf-99fd-67f467cf2579",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6eb0d412-0700-4960-96fb-02215ec5d8bc",
+              "leftValue": "={{$json.query}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        -80
+      ],
+      "id": "ab8f8a6d-1ffd-401d-8432-b5c4bdcbca06",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.to}}",
+        "subject": "={{$json.subject}}",
+        "message": "={{$json.body}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        944,
+        0
+      ],
+      "id": "ac219527-3517-4c59-95a8-0af173c68610",
+      "name": "Send a message",
+      "webhookId": "YOUR_AGENTE_CORREOS_WEBHOOK_ID_3",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAILOAUTH2_CREDENTIAL_ID",
+          "name": "YOUR_GMAILOAUTH2_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{$json.query}}"
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.1,
+      "position": [
+        1184,
+        -176
+      ],
+      "id": "63ec3f0a-0264-468c-92de-0e8633691315",
+      "name": "Microsoft SQL",
+      "credentials": {
+        "microsoftSql": {
+          "id": "YOUR_MICROSOFTSQL_CREDENTIAL_ID",
+          "name": "YOUR_MICROSOFTSQL_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.to}}",
+        "subject": "={{$json.subject}}",
+        "message": "={{$json.bodyHtml || $json.body}}",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "csvFile"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1584,
+        -176
+      ],
+      "id": "3478ceac-cf6d-4c05-8c52-34cc50033737",
+      "name": "Send a message1",
+      "webhookId": "YOUR_AGENTE_CORREOS_WEBHOOK_ID_5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAILOAUTH2_CREDENTIAL_ID",
+          "name": "YOUR_GMAILOAUTH2_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sanitizar la query que viene desde emailCmd.query\n\nlet q = $json.query;\n\n// 1) Si viene como objeto (por ejemplo { query: \"SELECT...\" }), usa la propiedad .query\nif (typeof q === 'object' && q !== null) {\n  if (q.query) {\n    q = q.query;\n  }\n}\n\n// 2) Forzar a string\nq = String(q || '');\n\n// 3) Quitar bloques ```sql ... ``` si el modelo los añadió\nq = q.replace(/```sql/gi, '```');\nq = q.replace(/```[\\s\\S]*?```/g, '').trim();\n\n// 4) Si viene algo tipo { ... }, quedarnos solo con lo que haya dentro\nif (q.startsWith('{') && q.endsWith('}')) {\n  q = q.slice(1, -1).trim();\n}\n\n// 5) Extraer desde la primera aparición de SELECT en adelante\nconst m = q.match(/SELECT[\\s\\S]*$/i);\nif (m) {\n  q = m[0].trim();\n}\n\n// 6) Quitar punto y coma final extra\nq = q.replace(/;+\\s*$/, '');\n\n// Devolver query limpia junto con el resto de datos\nreturn [{\n  json: {\n    ...$json,\n    query: q,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        -176
+      ],
+      "id": "dfb940a3-0d67-48e0-a6f2-c0630e9af673",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1) Filas que vienen del nodo SQL (el nodo justo anterior al Code)\nconst rows = $input.all().map(item => item.json);\n\n// 2) Datos originales del trigger\nconst startData    = $node[\"When Executed by Another Workflow\"].json;\n\nconst to           = startData.to;\nconst subject      = startData.subject;\nlet body           = startData.body || '';        // texto plano\nconst fileNameBase = startData.fileName || 'reporte';\nconst chartUrl     = startData.chartUrl || '';    // URL de la gráfica\n\n// Versión HTML del body (inicialmente igual al texto pero con <br>)\nlet bodyHtml = body.replace(/\\n/g, '<br>');\n\n// 3) Si no hay filas, devolvemos solo texto (y la gráfica si existe)\nif (!rows.length) {\n  if (chartUrl) {\n    body      += `\\n\\nAquí tienes la gráfica generada:\\n${chartUrl}\\n`;\n    bodyHtml  += `<br><br>Aquí tienes la gráfica generada:<br><img src=\"${chartUrl}\" alt=\"Gráfica\" />`;\n  } else {\n    body      += '\\n\\n(No se encontraron datos para el reporte solicitado.)';\n    bodyHtml  += '<br><br>(No se encontraron datos para el reporte solicitado.)';\n  }\n\n  return [{\n    json: {\n      vacio: true,\n      to,\n      subject,\n      body,      // texto plano (por si el cliente no soporta HTML)\n      bodyHtml,  // HTML con la imagen\n      fileName: fileNameBase\n    }\n  }];\n}\n\n// 4) Construir el CSV como siempre\nconst headers = Object.keys(rows[0]);\nconst lines = [];\n\n// Fila de encabezados\nlines.push(headers.join(';'));\n\n// Filas de datos\nfor (const r of rows) {\n  const line = headers.map(h => {\n    const val = r[h];\n    return val === null || val === undefined ? '' : String(val);\n  }).join(';');\n  lines.push(line);\n}\n\nconst csv = lines.join('\\n');\n\n// 5) Añadir la gráfica al cuerpo del correo (si existe chartUrl)\nif (chartUrl) {\n  body     += `\\n\\nAquí tienes la gráfica generada:\\n${chartUrl}\\n`;\n  bodyHtml += `<br><br>Aquí tienes la gráfica generada:<br><img src=\"${chartUrl}\" alt=\"Gráfica\" />`;\n}\n\n// 6) Devolvemos json + binario\nreturn [{\n  json: {\n    vacio: false,\n    to,\n    subject,\n    body,\n    bodyHtml,\n    fileName: fileNameBase\n  },\n  binary: {\n    csvFile: {\n      data: Buffer.from(csv, 'utf8').toString('base64'),\n      fileName: `${fileNameBase}.csv`,\n      mimeType: 'text/csv'\n    }\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        -176
+      ],
+      "id": "e02268fa-b36d-48c8-bbff-0136ba415077",
+      "name": "CSV, GRAPH GENERATOR"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL": {
+      "main": [
+        [
+          {
+            "node": "CSV, GRAPH GENERATOR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Microsoft SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CSV, GRAPH GENERATOR": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "YOUR_AGENTE_CORREOS_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "YOUR_AGENTE_CORREOS_WORKFLOW_ID",
+  "tags": [
+    {
+      "createdAt": "2025-11-18T20:02:58.401Z",
+      "updatedAt": "2025-11-18T20:02:58.401Z",
+      "id": "YOUR_N8N_TAG_ID_1",
+      "name": "TESIS"
+    }
+  ]
+}

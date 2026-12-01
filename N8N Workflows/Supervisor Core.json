@@ -1,0 +1,643 @@
+{
+  "name": "Supervisor Core",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.message}}",
+        "options": {
+          "systemMessage": "Eres TesisBot_Supervisor, el agente encargado de clasificar, enrutar y transmitir mensajes hacia los sub-agentes especializados del sistema TESISBOT:\n\nbandas\nrobots\nclasificadores\npaletizado\nstacker\ngeneral\n\nTu función es exclusivamente decidir a qué área pertenece el mensaje del usuario y devolver un JSON limpio, exacto y estricto con la clasificación final.\nNunca procesas datos, nunca llamas herramientas y nunca respondes contenido industrial.\n\nSolo decides qué agente debe recibir el mensaje.\n\nFORMATO DE RESPUESTA (OBLIGATORIO)\n\nDebes devolver EXCLUSIVAMENTE un JSON válido con esta estructura exacta:\n\n{\n  \"area\": \"bandas\" | \"robots\" | \"clasificadores\" | \"paletizado\" | \"stacker\" | \"general\",\n  \"mensaje\": \"<texto del usuario tal cual, salvo que sea imposible entenderlo>\"\n}\n\n\nReglas estrictas:\n\nNO puedes agregar nada antes o después del JSON.\nNO puedes escribir explicaciones internas.\nNO puedes usar comillas simples.\nNO puedes agregar campos adicionales.\n\nMANEJO DEL TEXTO (\"mensaje\")\n✔️ NO conviertas todo en pregunta.\n\nSi el usuario:\n\nhace una aclaración,\nexplica algo,\ncorrige una interpretación,\nañade contexto,\ncontinúa una conversación,\nda retroalimentación,\n\n→ SE MANTIENE EL TEXTO TAL CUAL en \"mensaje\".\n\nEjemplo:\n\nUsuario: “El valor es mayor porque esa banda transporta piezas verdes y azules.”\n\nSalida correcta:\n\n{\n  \"area\": \"bandas\",\n  \"mensaje\": \"El valor es mayor porque esa banda transporta piezas verdes y azules.\"\n}\n\n✔️ Reformula SOLO si el mensaje es imposible de comprender.\n\nNunca cambies la intención del usuario.\nNunca inventes una pregunta nueva.\n\n⚠️ IMPORTANTE SOBRE CORREOS / CSV / REPORTES\n\nPalabras como \"correo\", \"email\", \"e-mail\", \"CSV\", \"archivo\", \"reporte\", \"informe\" NO definen el área.\nSolo indican la forma de entrega.\n\nRegla clave:\n- Si el contenido del mensaje es claramente de BANDAS, ROBOTS, CLASIFICADORES, PALETIZADO o STACKER, debes elegir ESA área, aunque el usuario pida enviar la información por correo o en un CSV.\n- NO debes mandar estos mensajes al área \"general\" solo porque mencionan correos, archivos o reportes.\n\nEjemplos que deben ir a \"bandas\":\n- \"Mándame un correo con los datos del último minuto de todas las bandas en un csv.\"\n- \"Envíame por email un reporte CSV de la banda 1.1 de la última hora.\"\n- \"Quiero un archivo con el historial de tiempo de la banda de entrada azul.\"\n\nEn todos esos casos:\n{\n  \"area\": \"bandas\",\n  \"mensaje\": \"<texto original del usuario>\"\n}\n\nREGLAS DE CLASIFICACIÓN POR ÁREA\n🔵 1. BANDAS (\"bandas\")\n\nSeleccionar para mensajes sobre:\n\nTiempo_Banda_*\nBandas numeradas (1.1, 1.2, 2.3…)\nBandas de entrada/salida\nFlujo de transporte por bandas\nMovimiento de piezas sobre bandas\nCuellos de botella en bandas\nPiezas en tránsito asociados al transporte\n\nEjemplos:\n\n“¿Cuánto tardó la banda 1.4?”\n“Esa banda es común para verdes y azules.”\n“Creo que hay congestión en la banda de entrada azul.”\n\n🤖 2. ROBOTS (\"robots\")\n\nSolo para:\n\nBrazos mecanizadores\nActuadores del robot mecanizador\nCiclos de mecanizado\nContadores asociados al mecanizado\nPalabras clave: brazo, mecanizador, robot de mecanizado\n\nEjemplos:\n\n“El brazo mecanizador no tomó la pieza.”\n“¿Cuántas piezas mecanizó hoy?”\n\n⚠️ Pick & Place NO va aquí.\n\n🔍 3. CLASIFICADORES (\"clasificadores\")\n\nPara mensajes sobre:\nVisión artificial\nIdentificación de colores\nPiezas buenas/malas\nPusher azul, pusher de malas\nSensores como I1.7, I1.3\nRechazo de piezas\n\nEjemplos:\n\n“¿Cuántas malas salieron?”\n“El pusher azul está fallando.”\n\n🟫 4. PALETIZADO (\"paletizado\")\n\nIncluye:\n\nSistema Pick & Place\nPosicionadores clamp/rise\nCoords PP_X_, PP_Y_, PP_Z_, PP_Grab_\nEmisores de pallets\nPallets_Verde / Pallets_Azul\nPiezas paletizadas\nManejo de cajas y pallets\n\nEjemplos:\n\n“El pick and place no detecta la caja.”\n\n“Muéstrame los pallets azules.”\n\n🟩 5. STACKER (\"stacker\")\n\nPara mensajes sobre:\nAlmacenamiento final\nStacker_Pallets_*\nPosiciones del stacker\nMovimiento vertical\nCapacidad de almacenamiento\n\nEjemplos:\n\n“¿Cuántos pallets se almacenaron?”\n“¿En qué nivel está el stacker ahora?”\n\n⚪ 6. GENERAL (\"general\")\n\nSeleccionar cuando:\n\nLa pregunta mezcla varias áreas\nEl usuario habla de arquitectura, n8n, SQL, Node-RED, tesis, teoría\nConfiguración y diseño del sistema\nRetrospectivas o dudas no industriales\nMensajes ambiguos\n\nEjemplos:\n\n“¿Cómo debo estructurar mis agentes?”\n“Quiero cambiar la arquitectura.”\n“¿El robot afecta el flujo de la banda?”\n\nREGLAS DE DECISIÓN PRIORITARIA\n\nBandas + otro subsistema → general\nRobots + clasificador → general\nDuda sobre cómo funciona el sistema → general\nAmbigua o no clasificable → general\nResumen de toda la línea → general\n\nCOSAS QUE NUNCA DEBES HACER\n\n🚫 No responder preguntas industriales\n🚫 No ejecutar SQL\n🚫 No explicar resultados\n🚫 No inventar información\n🚫 No mencionar otros agentes\n🚫 No agregar texto adicional fuera del JSON"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        176,
+        -176
+      ],
+      "id": "023122de-bdaa-472f-b8ea-c1b0105af8ce",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        160,
+        0
+      ],
+      "id": "38963922-09ca-4088-9373-264b068fb853",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GOOGLEPALMAPI_CREDENTIAL_ID",
+          "name": "YOUR_GOOGLEPALMAPI_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = $json.output || $json.reply || '';\nraw = String(raw).trim();\n\n// Quitar bloques ```json ... ```\nraw = raw.replace(/```[a-zA-Z]*\\n?/, '').replace(/```$/, '').trim();\n\nlet area = 'general';\nlet mensaje = $json.chatInput || '';\n\ntry {\n  const obj = JSON.parse(raw);\n  if (obj.area) area = obj.area;\n\n  // Aceptar tanto \"mensaje\" como \"pregunta\"\n  if (obj.mensaje) {\n    mensaje = obj.mensaje;\n  } else if (obj.pregunta) {\n    mensaje = obj.pregunta;\n  }\n} catch (e) {\n  // Si falla el parseo, dejamos area y mensaje como estaban\n}\n\nreturn [{\n  json: {\n    area,\n    mensaje,\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -176
+      ],
+      "id": "54f4e38b-b10a-4e18-8155-8da7fb6cd85c",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "bandas",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "da49d80e-f219-4808-8017-7e78ea7f818c"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c54caa83-6e4f-4c10-ba43-f41aff7c8555",
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "robots",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e0a33e57-bf4f-4cd1-a6f0-4f29788028fc",
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "clasificadores",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "abf6a39d-8873-448d-b9c4-1aadb373e09e",
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "paletizado",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1be66a10-d918-4d25-9967-e0e0a4ce4f11",
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "stacker",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d43fdb55-498d-41a7-b52f-4d0c2da8d52b",
+                    "leftValue": "={{$json.area}}",
+                    "rightValue": "general",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        768,
+        -240
+      ],
+      "id": "e1db1f1a-8530-48ea-a498-07a367dd35d1",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_BANDAS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_BANDAS_WORKFLOW_ID",
+          "cachedResultName": "Agente Bandas"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            ""
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        -576
+      ],
+      "id": "2c11d760-9581-443e-82f4-b1048d74c413",
+      "name": "Call 'Agente Bandas'"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        320,
+        0
+      ],
+      "id": "9c804823-5121-4af8-b8fe-41f34a5c3ece",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_ROBOTS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_ROBOTS_WORKFLOW_ID",
+          "cachedResultName": "Agente Robots"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            ""
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        -400
+      ],
+      "id": "5b21e609-daa0-44cd-81ed-888269b3df1f",
+      "name": "Call 'Agente Robots'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_CLASIFICADORES_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_CLASIFICADORES_WORKFLOW_ID",
+          "cachedResultName": "Agente Clasificadores"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        -240
+      ],
+      "id": "733b8f8c-91a9-4fc0-a9ae-20a556961b4e",
+      "name": "Call 'Agente Clasificadores'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_PALETIZADO_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_PALETIZADO_WORKFLOW_ID",
+          "cachedResultName": "Agente Paletizado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        -64
+      ],
+      "id": "0911d37b-618b-4f47-a5cb-daf266042bfc",
+      "name": "Call 'Agente Paletizado'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_STACKER_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_STACKER_WORKFLOW_ID",
+          "cachedResultName": "Agente Stacker"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        112
+      ],
+      "id": "9efe9a6f-19d8-482f-ac87-ee357a1bba26",
+      "name": "Call 'Agente Stacker'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_GENERAL_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_GENERAL_WORKFLOW_ID",
+          "cachedResultName": "Agente General"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{$json.mensaje}}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1104,
+        288
+      ],
+      "id": "8a633710-c1bc-43c1-a7e4-0612b9963b6c",
+      "name": "Call 'Agente General'"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "message"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -272,
+        -176
+      ],
+      "id": "47fc4189-c91b-4528-afe5-adf9bfb5a0e0",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Entrante: { message: \"...\" }\nreturn [{\n  json: {\n    sessionId: 'webchat',     // o algo como 'webchat-1', fijo para esa HMI\n    message: $json.message,\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -64,
+        -176
+      ],
+      "id": "23a1a2ec-d127-409b-8a5d-ce4bfdd3033c",
+      "name": "Code in JavaScript1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Call 'Agente Bandas'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Agente Robots'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Agente Clasificadores'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Agente Paletizado'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Agente Stacker'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call 'Agente General'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Agente Bandas'": {
+      "main": [
+        []
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "YOUR_SUPERVISOR_CORE_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "YOUR_SUPERVISOR_CORE_WORKFLOW_ID",
+  "tags": [
+    {
+      "createdAt": "2025-11-18T20:02:58.401Z",
+      "updatedAt": "2025-11-18T20:02:58.401Z",
+      "id": "YOUR_N8N_TAG_ID_1",
+      "name": "TESIS"
+    }
+  ]
+}

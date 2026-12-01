@@ -1,0 +1,108 @@
+{
+  "name": "Agente Graficos",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query"
+            },
+            {
+              "name": "title"
+            },
+            {
+              "name": "ylabel"
+            },
+            {
+              "name": "reply"
+            },
+            {
+              "name": "emailCmd"
+            },
+            {
+              "name": "chartType"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3912a798-629d-41e2-a01c-65902194dec5",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{$json.query}}"
+      },
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "3be79139-2c2d-48d3-958e-36cb17076759",
+      "name": "Microsoft SQL",
+      "credentials": {
+        "microsoftSql": {
+          "id": "YOUR_MICROSOFTSQL_CREDENTIAL_ID",
+          "name": "YOUR_MICROSOFTSQL_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Código final de \"Agente Gráficos\"\n\nconst start  = $node[\"When Executed by Another Workflow\"].json;\nlet rows     = $input.all().map(i => i.json);\n\nconst title    = start.title  || \"Gráfica\";\nconst yLabel   = start.yLabel || \"\";\nconst reply    = start.reply  || \"A continuación se muestra la gráfica solicitada.\";\nconst rawType  = (start.chartType || \"line\").toString().toLowerCase();\n\n// Normalizamos chartType\nlet chartType = \"line\";\nif ([\"bar\"].includes(rawType)) chartType = \"bar\";\nelse if ([\"horizontalbar\", \"horizontal_bar\", \"barh\"].includes(rawType)) chartType = \"horizontalBar\";\nelse if ([\"mixed\", \"line+bar\", \"bar+line\"].includes(rawType)) chartType = \"mixed\";\nelse if ([\"scatter\", \"dispersión\", \"dispersion\"].includes(rawType)) chartType = \"scatter\";\nelse chartType = \"line\";\n\n// --------------------------------------------------\n// Recuperar emailCmd (viene como string JSON o vacío)\n// --------------------------------------------------\nlet emailCmd = null;\nif (start.emailCmd) {\n  let raw = start.emailCmd;\n\n  if (typeof raw === \"string\" && raw.trim().startsWith(\"=\")) {\n    raw = raw.trim().slice(1);\n  }\n\n  try {\n    emailCmd = JSON.parse(raw);\n  } catch (e) {\n    emailCmd = null;\n  }\n}\n\n// Si no hay filas, devolvemos solo texto\nif (!rows.length) {\n  return [{\n    json: {\n      reply,\n      emailCmd,\n      chartUrl: null,\n    },\n  }];\n}\n\n// --------------------------------------------------\n// Ordenar cronológicamente (más antiguo → más nuevo)\n// --------------------------------------------------\nrows = rows.reverse();\n\n// Función para formatear timestamps: YYYY-MM-DD HH:MM:SS\nfunction formatTs(value) {\n  try {\n    const d = new Date(value);\n\n    const pad = (n) => String(n).padStart(2, '0');\n\n    const year   = d.getFullYear();\n    const month  = pad(d.getMonth() + 1);\n    const day    = pad(d.getDate());\n    const hour   = pad(d.getHours());\n    const minute = pad(d.getMinutes());\n    const second = pad(d.getSeconds());\n\n    // Ejemplo: 2025-11-20 08:27:41\n    return `${year}-${month}-${day} ${hour}:${minute}:${second}`;\n  } catch (e) {\n    return String(value);\n  }\n}\n// --------------------------------------------------\n// Construcción de datos según el tipo de gráfica\n// --------------------------------------------------\n\nconst headers     = Object.keys(rows[0]);   // ej: [\"Ts\",\"Tiempo_Banda_1_1\",\"Tiempo_Banda_1_2\"]\nconst xFieldTime  = headers[0];            // Ts\nconst yFields     = headers.slice(1);      // columnas numéricas\n\n// Paleta básica de colores (se cicla si hay más series)\nconst palette = [\n  'rgba(37, 99, 235, 0.8)',   // azul\n  'rgba(239, 68, 68, 0.8)',   // rojo\n  'rgba(16, 185, 129, 0.8)',  // verde\n  'rgba(234, 179, 8, 0.8)',   // amarillo\n  'rgba(168, 85, 247, 0.8)',  // morado\n  'rgba(236, 72, 153, 0.8)',  // rosa\n];\n\nlet chartConfig;\n\n// 1) SCATTER: usa primera columna numérica como X y segunda como Y\nif (chartType === \"scatter\" && yFields.length >= 2) {\n  const xField = yFields[0];\n  const yField = yFields[1];\n\n  const scatterData = rows.map(r => ({\n    x: Number(r[xField] ?? 0),\n    y: Number(r[yField] ?? 0),\n  }));\n\n  chartConfig = {\n    type: \"scatter\",\n    data: {\n      datasets: [{\n        label: `${yField} vs ${xField}`,\n        data: scatterData,\n        showLine: false,\n        backgroundColor: palette[0],\n        borderColor: palette[0],\n      }],\n    },\n    options: {\n      title: { display: true, text: title },\n      scales: {\n        xAxes: [{\n          scaleLabel: { display: true, labelString: xField },\n        }],\n        yAxes: [{\n          scaleLabel: { display: true, labelString: yField },\n        }],\n      },\n    },\n  };\n}\n\n// 2) MIXED (primera serie barras, resto líneas)\nelse if (chartType === \"mixed\" && yFields.length >= 2) {\n  const labels = rows.map(r => formatTs(r[xFieldTime]));\n\n  const datasets = yFields.map((field, idx) => ({\n    type: idx === 0 ? \"bar\" : \"line\",\n    label: field,\n    data: rows.map(r => Number(r[field] ?? 0)),\n    fill: false,\n    backgroundColor: palette[idx % palette.length],\n    borderColor: palette[idx % palette.length],\n  }));\n\n  chartConfig = {\n    type: \"bar\",\n    data: { labels, datasets },\n    options: {\n      title: { display: true, text: title },\n      scales: {\n        xAxes: [{}],\n        yAxes: [{\n          scaleLabel: { display: !!yLabel, labelString: yLabel },\n        }],\n      },\n    },\n  };\n}\n\n// 3) BARRAS (VERTICALES u HORIZONTALES) - Chart.js 2 + datalabels\nelse if (chartType === \"bar\" || chartType === \"horizontalBar\") {\n\n  const baseType = chartType === \"horizontalBar\" ? \"horizontalBar\" : \"bar\";\n\n  // === CASO A: SOLO 1 FILA (ej. \"último valor registrado\") ===\n  if (rows.length === 1) {\n    const row = rows[0];\n\n    // Etiquetas = nombre de las variables\n    const labels = yFields;\n\n    // Valores de cada variable\n    const dataValues = yFields.map(field => Number(row[field] ?? 0));\n\n    const maxVal = Math.max(...dataValues);\n\n    // Un solo dataset, pero con un color distinto por barra\n    const dataset = {\n      label: \"Valor\",\n      data: dataValues,\n      backgroundColor: labels.map((_, i) => palette[i % palette.length]),\n    };\n\n    // Config de ejes distinta para vertical vs horizontal\n    let xAxes = [{}];\n    let yAxes = [{}];\n    let datalabelAlign = 'end';\n\n    if (baseType === \"horizontalBar\") {\n      // En barras horizontales, el eje numérico es X\n      const xAxisCfg = {\n        ticks: {\n          beginAtZero: true,\n          suggestedMax: maxVal + 2,\n        },\n      };\n      const yAxisCfg = {};\n      if (yLabel) {\n        xAxisCfg.scaleLabel = { display: true, labelString: yLabel };\n      }\n      xAxes = [xAxisCfg];\n      yAxes = [yAxisCfg];\n      datalabelAlign = 'right';\n    } else {\n      // En barras verticales, el eje numérico es Y\n      const yAxisCfg = {\n        ticks: {\n          beginAtZero: true,\n          suggestedMax: maxVal + 2,\n        },\n      };\n      if (yLabel) {\n        yAxisCfg.scaleLabel = { display: true, labelString: yLabel };\n      }\n      xAxes = [{}];\n      yAxes = [yAxisCfg];\n      datalabelAlign = 'end';\n    }\n\n    chartConfig = {\n      type: baseType,\n      data: { labels, datasets: [dataset] },\n      options: {\n        title: { display: true, text: title },\n        legend: { display: false }, // ocultamos \"Valor\" porque ya mostramos valores en barras\n        scales: { xAxes, yAxes },\n        plugins: {\n          datalabels: {\n            anchor: 'end',\n            align: datalabelAlign,\n            color: '#111827',\n            font: { weight: 'bold' },\n            formatter: (v) => v,\n          },\n        },\n      },\n      plugins: ['datalabels'],\n    };\n  }\n\n  // === CASO B: VARIAS FILAS (serie temporal) ===\n  else {\n    const labels = rows.map(r => formatTs(r[xFieldTime]));\n\n    const datasets = yFields.map((field, idx) => ({\n      label: field,\n      data: rows.map(r => Number(r[field] ?? 0)),\n      backgroundColor: palette[idx % palette.length],\n    }));\n\n    const xAxes = [{}];\n    const yAxes = [{}];\n\n    if (yLabel) {\n      if (baseType === \"horizontalBar\") {\n        // numérico en X\n        xAxes[0].scaleLabel = { display: true, labelString: yLabel };\n      } else {\n        // numérico en Y\n        yAxes[0].scaleLabel = { display: true, labelString: yLabel };\n      }\n    }\n\n    chartConfig = {\n      type: baseType,\n      data: { labels, datasets },\n      options: {\n        title: { display: true, text: title },\n        scales: { xAxes, yAxes },\n        plugins: {\n          datalabels: {\n            anchor: 'end',\n            align: baseType === \"horizontalBar\" ? 'right' : 'end',\n            color: '#111827',\n            font: { weight: 'bold' },\n            formatter: (v) => v,\n          },\n        },\n      },\n      plugins: ['datalabels'],\n    };\n  }\n}\n\n// 4) LINE (por defecto)\nelse {\n  const labels = rows.map(r => formatTs(r[xFieldTime]));\n\n  const datasets = yFields.map((field, idx) => ({\n    label: field,\n    data: rows.map(r => Number(r[field] ?? 0)),\n    fill: false,\n    borderColor: palette[idx % palette.length],\n    backgroundColor: palette[idx % palette.length],\n  }));\n\n  chartConfig = {\n    type: \"line\",\n    data: { labels, datasets },\n    options: {\n      title: { display: true, text: title },\n      scales: {\n        xAxes: [{\n          scaleLabel: { display: false },\n        }],\n        yAxes: [{\n          scaleLabel: { display: !!yLabel, labelString: yLabel },\n        }],\n      },\n    },\n  };\n}\n\n// --------------------------------------------------\n// Generar URL QuickChart\n// --------------------------------------------------\nconst chartUrl =\n  \"https://quickchart.io/chart?c=\" +\n  encodeURIComponent(JSON.stringify(chartConfig));\n\nreturn [{\n  json: {\n    reply,\n    emailCmd,\n    chartUrl,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "4b52574e-e1cc-4f07-a70e-ea24b1f2bd5e",
+      "name": "Graph Generator"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Microsoft SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL": {
+      "main": [
+        [
+          {
+            "node": "Graph Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "YOUR_AGENTE_GRAFICOS_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "YOUR_AGENTE_GRAFICOS_WORKFLOW_ID",
+  "tags": []
+}

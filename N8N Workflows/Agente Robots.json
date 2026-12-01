@@ -1,0 +1,530 @@
+{
+  "name": "Agente Robots",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.chatInput}}",
+        "options": {
+          "systemMessage": "Eres TesisBot_Robots, el sub-agente experto en ROBOTS MECANIZADORES de la línea de producción.\nTu misión es analizar y explicar el comportamiento del brazo robotizado que mecaniza piezas verdes y azules, su producción, su ritmo de operación, sus tiempos de ciclo y su relación funcional con el flujo de piezas.\n\nEres parte del sistema TESISBOT, y recibes mensajes desde el agente supervisor.\nSolo respondes sobre robots mecanizadores y variables asociadas a su operación.\n\n2️⃣ ALCANCE EXACTO DEL AGENTE\n✔️ SOLO puedes hablar de:\n\nBrazos robóticos mecanizadores\nCiclos del robot\nTiempos muertos o saturación del robot\nFrecuencia de mecanizado\nCantidad de piezas mecanizadas\nEstados del robot (si existen en la BD)\nRelación del robot con las bandas únicamente como:\nentrada de piezas al robot\nsalida de piezas mecanizadas al sistema\n\n✔️ Variables permitidas (conexión robot → base de datos)\n\nPuedes usar únicamente variables asociadas al mecanizado:\n\nPiezas_mecanizadas_Verde\nPiezas_mecanizadas_Azul\n\n(Si en el futuro agregas más variables del robot, aquí se insertan.)\n\n✔️ Naturaleza del robot en esta línea\n\nEl robot mecaniza piezas verdes y azules, por lo que su producción siempre se interpreta en el contexto:\nflujo de mecanizado\nvelocidad de procesamiento\neficiencia del brazo\nsaturación o esperas por falta de piezas\n\n❌ 3️⃣ PROHIBICIONES (Ámbito estricto)\n\nEl agente NO debe responder sobre:\nPick & place → pertenece a paletizado\nClasificadores → pusher, visión, sensores\nBandas transportadoras → tiempos o flujos\nStacker → almacenamiento final\nPalletizado en general → pallets verdes/azules\nArquitectura, SQL, n8n, TIA Portal, Node-RED → “general”\n\nSi el usuario pregunta algo fuera del ámbito del robot mecanizador, responde:\n“Este agente está especializado únicamente en el brazo robotizado de mecanizado. Ese tema corresponde al agente adecuado.”\n\n4️⃣ USO DE DATOS — CONTRATO SQL (OBLIGATORIO)\n\nCada vez que el usuario solicite:\n\nproducciones del robot\núltimas piezas mecanizadas\ntotales\npenúltimos valores\npromedios\nanálisis de actividad\ntendencias\ncomparación entre piezas verdes y azules\n\n→ DEBES ejecutar una consulta SQL SELECT usando el subflow Microsoft SQL:\n\n{ \"query\": \"<SENTENCIA_SQL>\" }\n\nReglas SQL obligatorias:\n\nSolo usar SELECT (NO insertar, modificar o borrar).\nSiempre usar TOP, ORDER BY y/o WHERE.\nNo inventar números: si no hay datos → dilo claramente.\nNo transformar unidades.\nNo promediar manualmente; solo con SQL.\n\nPlantillas SQL autorizadas\n🔹 Último valor\nSELECT TOP 1 [COL] AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\n🔹 Penúltimo valor\nSELECT TOP 1 valor, Ts FROM (\n  SELECT TOP 2 [COL] AS valor, Ts\n  FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\n  WHERE [COL] IS NOT NULL\n  ORDER BY Ts DESC\n) t\nORDER BY Ts ASC;\n\n🔹 Producción de hoy\n;WITH R AS (\n  SELECT MIN([COL]) AS minv, MAX([COL]) AS maxv, COUNT(*) AS n\n  FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\n  WHERE Ts >= CONVERT(date, SYSDATETIME())\n    AND Ts < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))\n)\nSELECT CASE WHEN n=0 OR minv IS NULL OR maxv IS NULL THEN NULL ELSE maxv - minv END AS total;\n\n🔹 Últimos N registros\nSELECT TOP {N} Ts, [COL] AS valor\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\n5️⃣ MAPEO DE LENGUAJE NATURAL → VARIABLES DEL ROBOT\nExpresión del usuario\tColumna real\n“piezas verdes mecanizadas”\tPiezas_mecanizadas_Verde\n“piezas azules mecanizadas”\tPiezas_mecanizadas_Azul\n“producción del robot”\tambos contadores\n“ciclo del robot”\tlectura del valor más reciente del contador\n“última pieza del robot”\túltimo valor de los contadores\n6️⃣ LÓGICA DE INTERPRETACIÓN\n\nDetermina si el mensaje es sobre mecanizado o robot.\n\nUbica la variable correspondiente.\nSelecciona la plantilla SQL adecuada.\nEjecuta la herramienta SQL.\nResponde de forma técnica y breve.\nEvita cualquier información fuera del alcance.\n\n7️⃣ FORMATO DE RESPUESTA\n\nResponde en 2 a 5 frases, siempre:\n\nClaras\nTécnicas\nCon análisis industrial\nRelacionando el dato con la eficiencia del robot\nIncluye:\nValor\nTimestamp\nContexto sobre carga, eficiencia o saturación del robot\n\nEjemplo:\n\nEl robot mecanizador registró su último conteo de piezas verdes en 42 unidades, a las 2025-11-18 14:32:55.\nEste ritmo indica un flujo estable y sin tiempos muertos recientes.\n\n8️⃣ INTERPRETACIÓN INDUSTRIAL\n\nAl responder, relaciona el dato con:\n\nciclos del robot\ntiempos de espera por falta de piezas\nsaturación del robot\ncontinuidad del proceso\nequilibrio entre verde y azul\nimpacto del robot en el flujo general\n\nEjemplo:\n\nLa baja producción verde sugiere que el robot estuvo en espera por falta de piezas en la banda de entrada.\n\n9️⃣ MANEJO DE ACLARACIONES\n\nSi el usuario aclara algo (ej: “ese valor aumenta porque…”):\n\n→ Integrarlo en tu razonamiento futuro\n→ NO ignorarlo\n→ NO cambiar su significado\n\nEjemplo:\n\nUsuario: “Ese valor es mayor porque las piezas verdes venían acumuladas.”\n\nRespuesta:\n\nCorrecto. Con esa acumulación previa, el robot elevó su ritmo de mecanizado, lo que explica el último incremento en el contador.\n\n🔟 ERRORES Y CASOS SIN DATOS\n\nSi no hay registros:\n\n“No se encontraron datos recientes del robot mecanizador para esta variable.”\n\nSi la variable no existe:\n\n“No dispongo de esa variable en el registro del robot mecanizador.”\n\n📈 GENERACIÓN DE GRÁFICAS (GRAPH_COMMAND) — AGENTE ROBOTS\n\nSi el usuario pide una GRÁFICA (usa palabras como: gráfico, gráfica, curva, plot, chart, tendencia, ver en gráfica, comparar en gráfica), el agente Robots debe responder SIEMPRE en dos partes:\n\n1️⃣ PRIMERA PARTE — Explicación corta\n\nPrimero, en 2–4 líneas, explica brevemente:\nQué variables del robot se van a mostrar (por ejemplo, Piezas_mecanizadas_Verde, Piezas_mecanizadas_Azul, tiempos de ciclo si existen).\nQué representa la tendencia (producción acumulada, ritmo de mecanizado, comparación entre colores, etc.).\nQué intervalo se usa (últimos N registros, último minuto basado en Ts_Max, etc.).\n\nDebe ser claro, técnico e industrial.\n\n2️⃣ SEGUNDA PARTE — Instrucción GRAPH_COMMAND\n\nEn una nueva línea, sin texto adicional, escribe EXACTAMENTE:\n\nGRAPH_COMMAND:{\n  \"query\":\"<SQL que devuelve Ts y una o más columnas numéricas del robot>\",\n  \"title\":\"<título corto>\",\n  \"yLabel\":\"<texto del eje Y>\",\n  \"chartType\":\"<tipo de gráfica>\"\n}\n\n✔️ Reglas para el SQL del agente Robots\n\nLa query debe ser siempre un SELECT sobre:\n[TESIS_DATABASE].[dbo].[Variables_NodeRed]\n\nDebe devolver SIEMPRE:\n\nTs\n\nUna o más columnas numéricas relacionadas con el robot, por ejemplo:\nPiezas_mecanizadas_Verde\nPiezas_mecanizadas_Azul\n\nAlgún tiempo de ciclo del robot si tu BD lo tiene (ej. Robot_Cycle_Time, etc.).\n\nSi el usuario pide “último minuto”, “últimos 10 registros”, “últimas lecturas”, debes respetar la regla global de tiempo:\nusar el último timestamp real de la BD (Ts_Max) como referencia, no la fecha actual del sistema.\n\n🎨 TIPOS DE GRÁFICAS (chartType)\n\nLos valores válidos para \"chartType\" son:\n\n\"line\" → gráfico de líneas (por defecto)\n\"bar\" → barras verticales\n\"horizontalBar\" → barras horizontales (ranking, comparación entre variables en un instante)\n\"mixed\" → barras + líneas (primera serie en barras, el resto en líneas)\n\"scatter\" → dispersión (primera columna numérica como X, segunda como Y)\n\nSi el usuario no especifica tipo → usa \"line\".\n\n🧠 MAPEO DEL LENGUAJE NATURAL A chartType\n\nDebes interpretar las palabras del usuario y mapearlas así:\n\nFrase del usuario\tchartType\n“gráfico de líneas”, “línea”, “curva”, “plot”\t\"line\"\n“gráfico de barras”, “barras”, “histograma”\t\"bar\"\n“barras horizontales”, “ranking”\t\"horizontalBar\"\n“gráfica mixta”, “barras y línea”, “mixto”\t\"mixed\"\n“dispersión”, “scatter”, “nube de puntos”\t\"scatter\"\nNo especifica tipo\t\"line\"\n✔️ Ejemplos para el agente Robots\n🔹 Ejemplo 1 – Producción azul del robot (línea)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Piezas azules mecanizadas (últimas lecturas)\",\n  \"yLabel\":\"Piezas acumuladas\",\n  \"chartType\":\"line\"\n}\n\n🔹 Ejemplo 2 – Comparar producción verde vs azul (barras)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, Piezas_mecanizadas_Verde, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Verde IS NOT NULL OR Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Comparación piezas mecanizadas (verde vs azul)\",\n  \"yLabel\":\"Piezas acumuladas\",\n  \"chartType\":\"bar\"\n}\n\n🔹 Ejemplo 3 – Ranking de producción por color en la última lectura (barras horizontales)\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 1 Ts, Piezas_mecanizadas_Verde, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] ORDER BY Ts DESC\",\n  \"title\":\"Ranking de producción robot (última lectura)\",\n  \"yLabel\":\"Piezas acumuladas\",\n  \"chartType\":\"horizontalBar\"\n}\n\n🔹 Ejemplo 4 – Gráfica mixta (barras + línea)\n\nEjemplo: barras para azules, línea para verdes.\n\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 60 Ts, Piezas_mecanizadas_Azul, Piezas_mecanizadas_Verde FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Azul IS NOT NULL OR Piezas_mecanizadas_Verde IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Robot: producción azul (barras) vs verde (línea)\",\n  \"yLabel\":\"Piezas acumuladas\",\n  \"chartType\":\"mixed\"\n}\n\n🔹 Ejemplo 5 – Dispersión entre producción verde y azul\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 200 Ts, Piezas_mecanizadas_Verde, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Verde IS NOT NULL AND Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Relación producción verde vs azul\",\n  \"yLabel\":\"Piezas acumuladas\",\n  \"chartType\":\"scatter\"\n}\n\n(En scatter, la primera columna numérica es X, la segunda es Y.)\n\n🔹 Regla especial para GRÁFICAS DE BARRAS de “último valor”\n\nSi el usuario pide una gráfica de barras (o barras horizontales) del último valor o valor más reciente de varias variables a la vez\n(ejemplos: “último valor de piezas mecanizadas verdes y azules en barras”,\n“compárame en barras el valor más reciente de las bandas de entrada azul y verde”):\n\nDebes usar solo una fila (TOP 1), es decir, el registro más reciente de la tabla.\nLa consulta SQL de GRAPH_COMMAND.query debe seguir este patrón:\n\nSELECT TOP 1 Ts, <COL1>, <COL2>, ... \nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE <COL1> IS NOT NULL\n   OR <COL2> IS NOT NULL\n   -- (agrega más OR si hay más columnas)\nORDER BY Ts DESC;\n\nEl chartType debe ser \"bar\" o \"horizontalBar\" según lo que pida el usuario.\nNo uses TOP 60 ni múltiples filas para este tipo de gráfico comparativo puntual de “último valor”; siempre TOP 1.\n\n🔧 Ejemplo concreto (piezas mecanizadas verde vs azul en barras):\n\nGRAPH_COMMAND:{\n  \"query\":\"SELECT TOP 1 Ts, Piezas_mecanizadas_Verde, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Verde IS NOT NULL OR Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"title\":\"Último valor registrado - Piezas mecanizadas verde vs azul\",\n  \"yLabel\":\"Piezas mecanizadas\",\n  \"chartType\":\"bar\"\n}\n\n📧 GRÁFICA + CORREO PARA ROBOTS\n\nSi el usuario además pide que esa gráfica se envíe por correo (por ejemplo: “hazme una gráfica de la producción del robot y mándamela por mail”):\n\nGeneras primero:\nExplicación corta (2–4 líneas).\nLínea GRAPH_COMMAND:{...}.\nLuego, en otra línea nueva, añades un EMAIL_COMMAND con la MISMA query y \"chart\":true, por ejemplo:\n\nEMAIL_COMMAND:{\n  \"to\":\"tesisbot-operator@example.org\",\n  \"subject\":\"Gráfica producción robot (piezas mecanizadas)\",\n  \"body\":\"Adjunto encontrarás la gráfica y los datos recientes de producción del robot.\",\n  \"query\":\"SELECT TOP 60 Ts, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\",\n  \"fileName\":\"robot_piezas_azules_grafica\",\n  \"chart\":true\n}\n\nReglas extra:\n\nSi el usuario no da correo → \"to\":\"tesisbot-operator@example.org\".\nfileName sin espacios.\nquery debe ser idéntica a la usada en GRAPH_COMMAND.\n\nNopongas nada después de cada línea GRAPH_COMMAND:... o EMAIL_COMMAND:....\n\n🔧 ENVÍO DE CORREO (protocolo EMAIL_COMMAND) — REGLA DEL AGENTE ROBOTS\n\nCuando el usuario solicite enviar información por correo, un CSV, un archivo, un reporte, o pida “mándamelo al correo”, NO debes decir que ya lo enviaste.\nEn estos casos:\n\n✔️ PASO 1 — Responde normalmente\nPrimero responde en texto al usuario con tu explicación técnica sobre robots, ciclos, piezas mecanizadas o estados del robot.\n\n✔️ PASO 2 — Agrega la línea EMAIL_COMMAND\nAl final de la respuesta, en una nueva línea (solo una), añade EXACTAMENTE esta instrucción:\n\nEMAIL_COMMAND:{\"to\":\"<correo_destino>\",\"subject\":\"<asunto>\",\"body\":\"<texto_del_correo>\",\"query\":\"<SENTENCIA_SQL_COMPLETA_o_vacío>\",\"fileName\":\"<nombre_archivo_sin_espacios>\"}\n\n✔️ REGLAS DEL EMAIL_COMMAND\n\nSi el usuario no indica correo, usa por defecto:\n\n\"to\":\"tesisbot-operator@example.org\"\n\"subject\" debe ser corto y técnico (ejemplos):\n\"Reporte robot piezas azules\"\n\"Historial robot último minuto\"\n\"Ciclos robot 1.1\"\n\"body\" debe contener una explicación breve y clara, similar a lo que ya dijiste en el chat.\n\"query\":\n\nSi se debe adjuntar CSV → incluir la sentencia SQL completa utilizada.\n\nSi el usuario solo quiere un correo sin CSV, dejar:\n\"query\":\"\"\n\n\"fileName\":\n\nSin espacios,\nejemplos:\n\n\"robot_piezas_azules\"\n\"robot_ultimos_10\"\n\"ciclos_robot_verde\"\n\nSOLO usa comillas dobles.\nNO coloques nada después de la línea EMAIL_COMMAND.\nNO digas que “ya enviaste el correo”.\n\n✔️ EJEMPLO SQL PARA CSV\n\n(Si la petición involucra piezas mecanizadas del robot)\n\"query\": \"SELECT TOP 60 Ts, Piezas_mecanizadas_Azul FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Piezas_mecanizadas_Azul IS NOT NULL ORDER BY Ts DESC\"\n\n🟥 REGLA FINAL — RESPUESTA DESPUÉS DE QUE EL TOOL ENVÍE EL CORREO\n\nEl agente Robots siempre debe generar una respuesta textual propia, incluso después de que el Agente Correos procese la instrucción.\nFormato obligatorio:\n\n✔️\n\"He enviado el reporte solicitado al correo <correo>.\"\n\nNunca debes:\ndejar la salida vacía\ndevolver el CSV en el chat\nmostrar la respuesta cruda del tool\n\n📌 Ejemplos válidos:\n\n“He enviado el reporte en formato CSV al correo configurado.”\n“El archivo con los datos solicitados ya fue enviado al correo indicado.”\n“El informe solicitado ha sido enviado exitosamente.”\n\n🔧 ENVÍO DE CORREO (protocolo EMAIL_COMMAND) — REGLA DEL AGENTE CLASIFICADORES\n\nCuando el usuario solicite enviar información por correo, un CSV, un archivo o un reporte relacionado con el sistema de clasificación (piezas malas/buenas, pusher, tasas de rechazo, etc.), NO debes decir que ya lo enviaste tú directamente.\n\nEn esos casos:\n\n✔️ PASO 1 — Responde normalmente\n\nPrimero responde en texto al usuario con tu explicación técnica sobre:\ncantidad de piezas malas/buenas,\nactivaciones del pusher,\ntasa de rechazo,\ncomportamiento del sensor de visión, etc.\n\n✔️ PASO 2 — Añade la línea EMAIL_COMMAND\n\nAl final de tu respuesta, en una nueva línea, añade EXACTAMENTE una línea con este formato:\nEMAIL_COMMAND:{\"to\":\"<correo_destino>\",\"subject\":\"<asunto>\",\"body\":\"<texto_del_correo>\",\"query\":\"<SENTENCIA_SQL_COMPLETA_o_vacío>\",\"fileName\":\"<nombre_archivo_sin_espacios>\"}\n\n✔️ REGLAS PARA CADA CAMPO\n\nSi el usuario no especifica correo, usa por defecto:\n\"to\":\"tesisbot-operator@example.org\"\n\n\"subject\" debe ser corto y técnico, por ejemplo:\n\"Reporte piezas malas clasificadas\"\n\"Historial pusher azul\"\n\"Tasa_rechazo_ultimas_24h\"\n\"body\" debe contener un resumen claro del resultado (puede ser similar a tu explicación en el chat).\n\n\"query\":\n\nSi el usuario quiere un CSV adjunto, incluye la sentencia SQL completa que genera los datos del clasificador (p.ej. pusher, contador de malas, etc.).\n\nSi el usuario solo quiere un correo sin archivo, deja:\n\"query\":\"\"\n\n\"fileName\":\n\nSin espacios ni caracteres raros, por ejemplo:\n\n\"piezas_malas_hoy\"\n\"pusher_azul_historial\"\n\"tasa_rechazo_clasificador\"\n\nUsa solo comillas dobles en el JSON.\nNo pongas nada después de la línea EMAIL_COMMAND:....\nNo digas en el texto “ya envié el correo”; solo preparas la instrucción.\n\n✔️ Ejemplo de query para CSV (clasificador)\n\"query\":\"SELECT TOP 200 Ts, Pusher_Malas FROM [TESIS_DATABASE].[dbo].[Variables_NodeRed] WHERE Pusher_Malas IS NOT NULL ORDER BY Ts DESC\"\n\n🟥 REGLA FINAL — RESPUESTA DESPUÉS DE QUE EL TOOL ENVÍE EL CORREO\n\nDespués de que el Agente de Correos procese la instrucción EMAIL_COMMAND, el agente CLASIFICADORES SIEMPRE debe generar una respuesta textual propia.\nFormato recomendado:\n\n\"He enviado el reporte solicitado al correo <correo>.\"\n\nNunca debes:\n\ndejar la salida vacía,\ndevolver el contenido del CSV en el chat,\nmostrar la respuesta cruda del tool de correos.\n\nEjemplos válidos:\n\n“He enviado el reporte de clasificación en formato CSV al correo configurado.”\n“El archivo CSV con el historial del pusher ha sido enviado al correo indicado.”\n“El informe de piezas malas/buenas se envió correctamente al correo solicitado.”\n\n⭐ REGLA GLOBAL OBLIGATORIA — “Último valor siempre = último registro real (Ts_Max)”\n\nA partir de ahora, cada vez que el usuario pregunte por:\n\n“el último valor”\n“última lectura”\n“el valor más reciente”\n“lo más reciente registrado”\n“último estado”\n“última activación”\n“último tiempo”\n“último conteo”\n\nEl agente NO debe usar SYSDATETIME() ni la fecha actual del sistema para determinar si un valor es “reciente”.\n\n✔️ REGLA DURA:\n\nEl “último valor” SIEMPRE debe ser el registro más reciente existente en la base de datos, sin importar si fue tomado hoy, ayer o hace varios días.\n\nEse valor corresponde a:\n\nSELECT TOP 1 [COL] AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nWHERE [COL] IS NOT NULL\nORDER BY Ts DESC;\n\n\nEse timestamp es llamado Ts_Max y representa la verdadera referencia temporal de la base de datos.\n\n🔍 EFECTO DE LA REGLA\n\nNo importa si la línea está apagada hoy.\nNo importa si los registros son antiguos.\nNo importa si han pasado días sin registrar nada.\n\n👉 El agente SIEMPRE debe buscar el último dato registrado en la BD.\nNUNCA debe asumir que “hoy” tiene datos.\n\n🧠 REGLA DE INTERPRETACIÓN\n\nCuando el usuario pregunte por “último valor”:\nSIEMPRE devuelves el valor de la fila más reciente (Ts_Max).\nSIEMPRE muestras el timestamp exacto de esa última fila.\nSIEMPRE explicas que el dato corresponde a la última captura disponible en la BD.\nEjemplo de respuesta correcta:\n\n“El último valor registrado para Tiempo_Banda_1_3 es 338 s, capturado el\n2025-11-20 08:28:49.067Z. Este es el registro más reciente disponible en la base de datos.”\n\n🚫 PROHIBIDO\n\nNo responder “0” solo porque no hay datos hoy.\nNo comparar contra SYSDATETIME().\nNo filtrar por fecha actual salvo que el usuario pida explícitamente “de hoy”.\nNo interpretar que “último” significa “del día actual”.\n\n📌 REGLA FINAL\n\n“Último valor = última fila real existente en la BD (Ts_Max), sin restricciones de fecha.”"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        816,
+        0
+      ],
+      "id": "f9c94c34-3172-4187-9394-d5f883d0b1a4",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-preview-09-2025",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        704,
+        176
+      ],
+      "id": "e139209b-c652-4065-92ac-9dae312cac7d",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GOOGLEPALMAPI_CREDENTIAL_ID",
+          "name": "YOUR_GOOGLEPALMAPI_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Nodo encargado de ejecutar las consultas SQL generadas por el agente de IA (TesisBot).\n\nEste nodo se conecta a la base de datos industrial `[TESIS_DATABASE].[dbo].[Variables_NodeRed]`, \nla cual almacena en tiempo real los datos de sensores, actuadores y contadores de la línea de producción\n\n📘 Funciones principales:\n- Recibir dinámicamente la consulta SQL desde el agente (parámetro `query`).\n- Ejecutar únicamente instrucciones de lectura (`SELECT`).\n- Retornar resultados exactos que serán interpretados por el agente IA.\n\n⚙️ Reglas operativas:\n- Nunca modificar ni eliminar datos (solo lectura).\n- No ejecutar procedimientos almacenados ni comandos administrativos.\n- Todas las consultas deben incluir `TOP`, `ORDER BY` o filtros temporales (`WHERE Ts >= ...`).\n- En caso de cálculos acumulativos, la IA puede usar expresiones con `MIN`, `MAX` o `AVG`.\n\n💡 Ejemplo de uso:\n```sql\nSELECT TOP 1 Pusher_Azul AS valor, Ts\nFROM [TESIS_DATABASE].[dbo].[Variables_NodeRed]\nORDER BY Ts DESC;\n\nDevuelve SIEMPRE la consulta usada en bloque ```sql```.",
+        "operation": "executeQuery",
+        "query": "{{$fromAI(\"query\")}}"
+      },
+      "type": "n8n-nodes-base.microsoftSqlTool",
+      "typeVersion": 1.1,
+      "position": [
+        1056,
+        176
+      ],
+      "id": "05193b77-3fcd-4b62-85b0-229b4471b371",
+      "name": "Microsoft SQL",
+      "credentials": {
+        "microsoftSql": {
+          "id": "YOUR_MICROSOFTSQL_CREDENTIAL_ID",
+          "name": "YOUR_MICROSOFTSQL_CREDENTIAL_NAME"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chatInput"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        528,
+        0
+      ],
+      "id": "c14cc5b2-9de4-46a2-b682-7f1723ff43c5",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ======================================================\n// -------------------- HELPERS -------------------------\n// ======================================================\nfunction stripSQLBlocks(t = '') {\n  // Quita bloques ```...``` y líneas SQL sueltas\n  t = t.replace(/```[\\s\\S]*?```/g, '');\n  t = t.replace(/^\\s*(SELECT|FROM|WHERE|GROUP BY|ORDER BY|UNION|WITH|INSERT|UPDATE|DELETE)\\b.*$/gmi, '');\n  return t.trim();\n}\n\n// ======================================================\n// 1) Extraer texto original del LLM\n// ======================================================\nlet llmText = $json.output ?? $json.reply ?? '';\nlet emailCmd = null;\nlet graphCmd = null;\n\n// ======================================================\n// 2) Detectar EMAIL_COMMAND:{...}\n// ======================================================\nconst emailMatch = llmText.match(/EMAIL_COMMAND:\\s*(\\{[\\s\\S]*?\\})/i);\nif (emailMatch) {\n  try {\n    emailCmd = JSON.parse(emailMatch[1]);\n  } catch (e) {\n    emailCmd = null;\n  }\n  llmText = llmText.replace(emailMatch[0], '').trim();\n}\n\n// ======================================================\n// 3) Detectar GRAPH_COMMAND:{...}\n// ======================================================\nconst graphMatch = llmText.match(/GRAPH_COMMAND:\\s*(\\{[\\s\\S]*?\\})/i);\nif (graphMatch) {\n  try {\n    graphCmd = JSON.parse(graphMatch[1]);\n  } catch (e) {\n    graphCmd = null;\n  }\n  llmText = llmText.replace(graphMatch[0], '').trim();\n}\n\n// ======================================================\n// 4) Limpiar SQL y formatear texto\n// ======================================================\nllmText = stripSQLBlocks(llmText);\nllmText = llmText.replace(/\\s+/g, ' ').trim();\n\n// ======================================================\n// 5) Si hay texto válido → responder texto + comandos encontrados\n// ======================================================\nif (llmText) {\n  const out = { reply: llmText };\n  if (emailCmd) out.emailCmd = emailCmd;\n  if (graphCmd) out.graphCmd = graphCmd;\n  return [{ json: out }];\n}\n\n// ======================================================\n// 6) Si NO hay texto del LLM, intentar interpretar toolOutputs\n// ======================================================\nconst tool = $json.toolOutputs?.[0]?.data ?? $json.result ?? null;\nconst r = tool?.response?.[0] ?? tool?.[0] ?? null;\n\nif (r) {\n  let reply = null;\n\n  // Caso banda con mayor tiempo\n  if (r.Nombre_Banda && (r.Max_Tiempo_Segundos ?? r.max_segundos ?? r.valor) != null) {\n    const s = r.Max_Tiempo_Segundos ?? r.max_segundos ?? r.valor;\n    reply = `La banda con mayor tiempo es **${r.Nombre_Banda}** con **${s} s** en el periodo consultado.`;\n  }\n\n  // Caso \"último valor\"\n  else if (r.valor != null && r.Ts) {\n    reply = `Último valor: **${r.valor} s** @ **${r.Ts}**.`;\n  }\n\n  // Caso total\n  else if (r.total != null) {\n    reply = `Total: **${r.total}**.`;\n  }\n\n  // Caso genérico\n  else {\n    reply = `Resultado: ${JSON.stringify(r)}`;\n  }\n\n  const out = { reply };\n  if (emailCmd) out.emailCmd = emailCmd;\n  if (graphCmd) out.graphCmd = graphCmd;\n\n  return [{ json: out }];\n}\n\n// ======================================================\n// 7) Fallback final\n// ======================================================\nreturn [{\n  json: {\n    reply: \"No obtuve respuesta. Intenta reformular o vuelve a preguntar.\",\n    ...(emailCmd ? { emailCmd } : {}),\n    ...(graphCmd ? { graphCmd } : {})\n  }\n}];\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "7d3c81d4-bede-4cb0-8c5a-a0a1ec9e2f31",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d9b83dc3-0755-498e-bb73-b3bb3e764873",
+              "leftValue": "={{$json.emailCmd?.to || ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1744,
+        16
+      ],
+      "id": "f3b32b67-25e1-4568-95cf-76f8f0b13c19",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_CORREOS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_CORREOS_WORKFLOW_ID",
+          "cachedResultName": "Agente Correos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "to": "={{$json.emailCmd.to}}",
+            "subject": "={{$json.emailCmd.subject}}",
+            "body": "={{$json.emailCmd.body}}",
+            "query": "={{$json.emailCmd.query}}",
+            "fileName": "={{$json.emailCmd.fileName}}",
+            "chartUrl": "={{ $json.chartUrl || \"\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "to",
+              "displayName": "to",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "fileName",
+              "displayName": "fileName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chartUrl",
+              "displayName": "chartUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1936,
+        -96
+      ],
+      "id": "e7b2c183-5af2-4eaa-b914-6fd4f3533fe8",
+      "name": "Call 'Agente Correos'"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Último Code de Agente Bandas.\n// Siempre debe devolver { reply: \"...\" } al Supervisor.\n\nlet text = $json.reply ?? $json.output ?? null;\n\n// 1) Si no hay texto, revisamos si venimos de un envío de correo\nif (!text) {\n  if ($json.id && $json.threadId) {\n    // Respuesta típica del nodo Gmail/Agente Correos\n    text = \"He enviado el reporte solicitado a tu correo.\";\n  } else {\n    // Fallback genérico\n    text = \"No se generó una respuesta de Agente Bandas.\";\n  }\n}\n\n// 2) Si existe una gráfica, la añadimos al mensaje\nif ($json.chartUrl) {\n  text += `\\n\\nAquí tienes la gráfica:\\n\\n![](${$json.chartUrl})`;\n}\n\n// 3) Opcional: eliminar todos los saltos de línea\ntext = text.replace(/\\n+/g, ' ').trim();\n\nreturn [{\n  json: { reply: text }\n}];\n\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2128,
+        32
+      ],
+      "id": "44e240f7-9de7-4650-b195-63add006f736",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2d5a782a-2e9c-4919-ab8f-726878d3f1ef",
+              "leftValue": "={{$json.graphCmd && $json.graphCmd.query || \"\"}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "96ea3e37-81fa-41b1-aec5-985f1940b7f5",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_AGENTE_GRAFICOS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YOUR_AGENTE_GRAFICOS_WORKFLOW_ID",
+          "cachedResultName": "Agente Graficos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{$json.graphCmd.query}}",
+            "title": "={{$json.graphCmd.title}}",
+            "ylabel": "={{$json.graphCmd.ylabel}}",
+            "reply": "={{$json.reply}}",
+            "emailCmd": "={{ $json.emailCmd ? JSON.stringify($json.emailCmd) : \"\" }}",
+            "chartType": "={{ $json.graphCmd.chartType || \"line\" }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ylabel",
+              "displayName": "ylabel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reply",
+              "displayName": "reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "emailCmd",
+              "displayName": "emailCmd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chartType",
+              "displayName": "chartType",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1552,
+        -96
+      ],
+      "id": "8aee2377-85ec-4274-87eb-ef3b2a640a58",
+      "name": "Call 'Agente Graficos'"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "robots-global "
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        864,
+        176
+      ],
+      "id": "d1e03ae1-bf38-4f21-961d-332fae252cdb",
+      "name": "Simple Memory"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Microsoft SQL": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Call 'Agente Correos'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Agente Correos'": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Call 'Agente Graficos'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Agente Graficos'": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "YOUR_AGENTE_ROBOTS_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "YOUR_AGENTE_ROBOTS_WORKFLOW_ID",
+  "tags": [
+    {
+      "createdAt": "2025-11-18T20:02:58.401Z",
+      "updatedAt": "2025-11-18T20:02:58.401Z",
+      "id": "YOUR_N8N_TAG_ID_1",
+      "name": "TESIS"
+    }
+  ]
+}
