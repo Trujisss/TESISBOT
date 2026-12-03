@@ -43,13 +43,74 @@ The placeholder email `tesisbot-operator@example.org` is non-operational. Replac
 
 `HTML/index.html` posts a JSON object containing `message` to the configured n8n webhook and displays the returned `reply` and optional `chartUrl`. The included endpoint is a local-development value. Serve the directory over HTTP and change `N8N_ENDPOINT` to match the local n8n webhook.
 
+
 ## 5. Experimental evidence
 
-- `Analysis/plantilla_validacion_sistema.xlsx` contains the 29-query validation register and summary formulas.
-- `Analysis/TESISBOT_Registro_Simple_2_Hojas.xlsx` contains one recorded interaction per query for the multi-agent architecture and one for the single-agent architecture (58 interactions in total). Its annotation states that the SQL dataset contains 2,635 records.
-- `Analysis/Prueba contra fallas.csv` records three fault-injection observations.
+The repository preserves the original experimental
+records associated with TESISBOT.
 
-These files are preserved as supplied. The publication process did not alter or rescore their scientific contents.
+### Main experimental evaluation
+
+`Analysis/TESISBOT_Registro_Simple_2_Hojas.xlsx`
+
+This workbook contains 29 natural-language requests
+executed once with each architecture, resulting in
+58 documented interactions.
+
+The original experimenter-assigned correctness
+classifications are retained for historical
+traceability. They were not established through a
+uniform, independently validated assessment rubric
+and are not presented as validated semantic-accuracy
+measurements in the revised manuscript.
+
+The functional evaluation is therefore reported
+descriptively, including documented interpretation
+errors and limitations of the available evidence.
+
+### Preliminary validation records
+
+`Analysis/plantilla_validacion_sistema.xlsx`
+
+This workbook contains preliminary validation
+material from a separate evaluation stage. It
+should not be interpreted as the definitive
+58-interaction comparison reported in the manuscript.
+
+### Exploratory process-loss records
+
+`Analysis/Prueba contra fallas.csv`
+
+This file preserves three historical exploratory
+experiments involving comparisons of manufacturing
+counters following manual material removal.
+
+The quantities physically removed were not
+independently documented, and counter differences
+may also reflect material in transit or incompatible
+production populations.
+
+Consequently, these experiments are excluded from
+the reported experimental evaluation and do not
+establish validated physical-loss detection.
+
+### Evidence and reproducibility limitations
+
+The archived records have not been modified or
+retrospectively rescored. Some SQL statements are
+abbreviated, certain graphical outputs were not
+preserved, and complete per-execution prompt-version
+provenance is unavailable.
+
+The SQL Server research backup contains the
+reference operational dataset of 2,635 records.
+
+The manuscript reports descriptive functional
+observations and recorded latency and token
+consumption, without claiming independently
+validated semantic accuracy or general
+architectural superiority.
+
 
 ## 6. Sanitization record
 
