@@ -73,8 +73,34 @@ Do not commit n8n user data, Node-RED credential files, `.env` files, tokens, da
 - The recorded workbooks are evidence artifacts; they are not an automated benchmark harness.
 - The available materials do not provide exhaustive provenance linking every prompt revision, database state, model configuration, and execution.
 
-## Citation and license status
 
-When citing this repository, use the associated paper title shown at the top of this README and the eventual archival DOI once available. A `CITATION.cff` is intentionally not included because the final verified author list, venue, publication year, and DOI were not present in the supplied materials.
+## Citation and archival record
 
-No open-source or open-data license has been assigned. Public availability on GitHub does not itself grant reuse rights. The copyright holder should add an appropriate license after confirming ownership and redistribution terms for the research materials.
+This repository provides the implementation and supporting
+research materials associated with the manuscript:
+
+**A Domain-Restricted Multi-Agent Text-to-SQL Architecture
+for Natural-Language Operational Analytics in Smart Manufacturing**
+
+The research materials were archived on Zenodo from
+GitHub release `v1.0.0`.
+
+**Version DOI:** https://doi.org/10.5281/zenodo.24705801
+
+The experimental workbooks preserve the original
+experimenter-assigned response classifications.
+These classifications were not independently validated
+using a uniform assessment rubric and are not used
+as validated semantic-accuracy estimates in the
+revised manuscript.
+
+The archived process-loss experiments are historical
+exploratory records and are not included in the
+reported experimental evaluation.
+
+## License status
+
+No open-source or open-data license has been assigned.
+Public availability on GitHub does not automatically
+grant reuse or redistribution rights. Licensing remains
+subject to confirmation by the relevant copyright holders.
